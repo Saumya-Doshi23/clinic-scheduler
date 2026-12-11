@@ -30,6 +30,7 @@ All permission rules are in `app/access.py`. Another person's record answers `40
 - **Stock cannot go negative or be given twice:** dispensing uses two conditional updates in one transaction, backed by a check constraint.
 - **Uploads:** type is judged by the file's first bytes, size is capped at 4 MB, and files are served only as attachments after a permission check. They are stored in PostgreSQL, which keeps the demo to one service.
 - **Reminders:** one email each morning listing the day's medicines, only for patients who opted in. A row per patient per day stops repeats.
+- **Access log:** each time staff or the admin view or change a patient record, a row records who, what and when. Only the admin can read it and the API offers no way to edit it. Someone with direct database access still could. Searching the patient list is not logged.
 - **Password reset:** single-use link, 30 minutes, only a hash stored, and older logins are signed out.
 
 ## Run locally
@@ -62,4 +63,4 @@ Create an empty `clinic_test` database, then run `pytest`. The tests start two r
 
 ## Limits
 
-This is a portfolio demo. Do not store real medical data in it. A real clinic would need email verification at sign-up, rate limiting, an access audit log, virus scanning of uploads, encrypted file storage and a review against health data law.
+This is a portfolio demo. Do not store real medical data in it. A real clinic would need email verification at sign-up, rate limiting, a tamper-proof audit store, virus scanning of uploads, encrypted file storage and a review against health data law.

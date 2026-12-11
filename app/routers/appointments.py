@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app import realtime
-from app.access import get_patient, require
+from app.access import get_patient, log_access, require
 from app.db import get_db
 from app.mailer import send_mail
 from app.models import Appointment, Doctor, DoctorLeave, Patient, User
@@ -255,6 +255,8 @@ def upcoming_for_doctor(db: Session = Depends(get_db), user: User = Depends(requ
 @router.get("/patients/{patient_id}/appointments", response_model=list[AppointmentOut])
 def patient_appointments(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     get_patient(db, user, patient_id, "patient", "doctor", "reception", "admin")
+    log_access(db, user, patient_id, "Viewed appointments")
+    db.commit()
     rows = db.scalars(
         select(Appointment)
         .options(joinedload(Appointment.patient), joinedload(Appointment.doctor))

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import AccessLog from "./AccessLog.jsx";
 import Brand from "./Brand.jsx";
 import DoctorAppointments from "./DoctorAppointments.jsx";
 import Medicines from "./Medicines.jsx";
@@ -11,7 +12,7 @@ const PAGES = {
   patient: ["My appointments", "Book appointment", "Medicines", "Check-ups", "Reports", "Profile"],
   doctor: ["Booked appointments", "Schedule", "Patients"],
   reception: ["Schedule", "Patients", "Medicine stock"],
-  admin: ["Patients"],
+  admin: ["Patients", "Access log"],
 };
 const ROLE_NAMES = { patient: "Patient", doctor: "Doctor", reception: "Reception", admin: "Admin" };
 
@@ -47,6 +48,7 @@ export default function Shell({ session, onLogout }) {
     Schedule: <Schedule moving={moving} setMoving={setMoving} onOpenPatient={showPatient} />,
     "Book appointment": <Schedule moving={moving} setMoving={setMoving} />,
     "Booked appointments": <DoctorAppointments onOpenPatient={showPatient} />,
+    "Access log": <AccessLog onOpenPatient={showPatient} />,
     Patients: <Patients openId={openPatient} setOpenId={setOpenPatient} onReschedule={reschedule} />,
     "Medicine stock": <Medicines />,
     "My appointments": (

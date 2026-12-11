@@ -3,9 +3,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.access import require
+from app.access import log_access, require
 from app.db import get_db
-from app.models import Medicine, Prescription
+from app.models import Medicine, Prescription, User
 from app.schemas import MedicineIn, MedicineOut, StockIn
 
 router = APIRouter(prefix="/api", tags=["medicines"])
@@ -58,9 +58,10 @@ def add_stock(medicine_id: int, body: StockIn, db: Session = Depends(get_db)):
 @router.post(
     "/prescriptions/{prescription_id}/dispense",
     status_code=204,
-    dependencies=[Depends(require("reception"))],
 )
-def dispense(prescription_id: int, db: Session = Depends(get_db)) -> None:
+def dispense(
+    prescription_id: int, db: Session = Depends(get_db), user: User = Depends(require("reception"))
+) -> None:
     # Claim the prescription first, so it cannot be handed out twice.
     claimed = db.execute(
         update(Prescription)
@@ -79,4 +80,5 @@ def dispense(prescription_id: int, db: Session = Depends(get_db)) -> None:
     if not taken.rowcount:
         db.rollback()
         raise HTTPException(409, "Not enough stock for this prescription")
+    log_access(db, user, item.visit.patient_id, f"Gave medicine: {item.medicine.name}")
     db.commit()

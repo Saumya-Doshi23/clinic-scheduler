@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -231,3 +231,13 @@ class MedicineOut(Out):
     name: str
     stock: int
     low_at: int
+
+
+class AccessOut(BaseModel):
+    id: int
+    at: datetime
+    user_name: str
+    role: str
+    patient_id: int
+    patient_name: str
+    action: str

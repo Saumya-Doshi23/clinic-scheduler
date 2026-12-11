@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.access import get_patient, require
+from app.access import get_patient, log_access, require
 from app.db import get_db
 from app.models import Medicine, Patient, Prescription, Report, User, Visit
 from app.scheduling import clinic_now
@@ -69,6 +69,8 @@ def visits_of(db: Session, patient_id: int) -> list[Visit]:
 def check_ups(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     # Reception handles bookings and medicines, not diagnoses.
     get_patient(db, user, patient_id, "patient", "doctor", "admin")
+    log_access(db, user, patient_id, "Viewed check-ups")
+    db.commit()
     return [visit_out(v) for v in visits_of(db, patient_id)]
 
 
@@ -94,6 +96,7 @@ def add_check_up(
         **body.model_dump(exclude={"prescriptions"}),
     )
     db.add(visit)
+    log_access(db, user, patient_id, "Added a check-up")
     db.commit()
     return visit_out(next(v for v in visits_of(db, patient_id) if v.id == visit.id))
 
@@ -101,6 +104,8 @@ def add_check_up(
 @router.get("/patients/{patient_id}/prescriptions", response_model=list[PrescriptionOut])
 def prescriptions(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     get_patient(db, user, patient_id, "patient", "doctor", "reception", "admin")
+    log_access(db, user, patient_id, "Viewed medicines")
+    db.commit()
     return [prescription_out(p) for v in visits_of(db, patient_id) for p in v.prescriptions]
 
 
@@ -118,6 +123,8 @@ def report_out(report: Report, user: User) -> ReportOut:
 @router.get("/patients/{patient_id}/reports", response_model=list[ReportOut])
 def reports(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     get_patient(db, user, patient_id, "patient", "doctor", "admin")
+    log_access(db, user, patient_id, "Viewed report list")
+    db.commit()
     rows = db.scalars(
         select(Report)
         .where(Report.patient_id == patient_id)
@@ -160,6 +167,7 @@ def upload(
         uploaded_by=user.id,
     )
     db.add(report)
+    log_access(db, user, patient_id, f"Uploaded report: {report.title}")
     db.commit()
     return report_out(report, user)
 
@@ -175,6 +183,9 @@ def find_report(db: Session, user: User, report_id: int) -> Report:
 @router.get("/reports/{report_id}/file")
 def download(report_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     report = find_report(db, user, report_id)
+    # Saved before the file leaves, so no download goes unrecorded.
+    log_access(db, user, report.patient_id, f"Downloaded report: {report.title}")
+    db.commit()
     return Response(
         report.data,
         media_type=report.content_type,
@@ -196,4 +207,5 @@ def remove(
     if report.uploaded_by != user.id:
         raise HTTPException(403, "Only the person who uploaded a report can delete it")
     db.delete(report)
+    log_access(db, user, report.patient_id, f"Deleted report: {report.title}")
     db.commit()

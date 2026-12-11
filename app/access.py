@@ -1,10 +1,12 @@
-"""Who may see what. Every permission rule lives here."""
+"""Who may see what, and the record of who did. Every permission rule lives here."""
+
+from datetime import timedelta
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Appointment, Patient, User, Visit
+from app.models import AccessLog, Appointment, Patient, User, Visit
 from app.security import current_user
 
 
@@ -26,6 +28,34 @@ def treated_by(doctor_id: int):
             Appointment.status == "booked",
         ),
         exists().where(Visit.patient_id == Patient.id, Visit.doctor_id == doctor_id),
+    )
+
+
+def log_access(db: Session, user: User, patient_id: int, action: str) -> None:
+    """Add an entry to the caller's transaction; the caller commits.
+
+    A patient using their own record is not logged. One screen asks for the same
+    thing more than once, so a repeated view within a minute is one entry.
+    """
+    if user.role == "patient":
+        return
+    if action.startswith("Viewed"):
+        recent = select(AccessLog.id).where(
+            AccessLog.user_id == user.id,
+            AccessLog.patient_id == patient_id,
+            AccessLog.action == action,
+            AccessLog.at > func.now() - timedelta(minutes=1),
+        )
+        if db.scalar(recent.limit(1)):
+            return
+    db.add(
+        AccessLog(
+            user_id=user.id,
+            user_name=user.name,
+            role=user.role,
+            patient_id=patient_id,
+            action=action[:120],
+        )
     )
 
 
