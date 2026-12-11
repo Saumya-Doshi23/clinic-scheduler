@@ -94,4 +94,4 @@ def clean_appointments(database):
     from app.db import engine
 
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE appointments, password_resets"))
+        connection.execute(text("TRUNCATE appointments, password_resets, doctor_leaves"))

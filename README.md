@@ -14,6 +14,10 @@ Live appointment booking for a clinic front desk. When one desk books or cancels
 
 **Dropped connections are expected.** The browser reconnects with a growing delay and refetches the day on every reconnect, so nothing missed while offline stays stale.
 
+**Reschedule is one row update.** The booking number stays the same, and if the new slot is taken the old booking is untouched.
+
+**Leave cannot strand patients.** A day with bookings cannot be marked as leave, and a row lock on the doctor stops a booking slipping in while leave is being saved.
+
 **Password reset.** The emailed link works once and expires in 30 minutes. Only a hash of its token is stored, the reply is the same for unknown emails, and a reset signs out older logins.
 
 **No patient data in events or URLs.** Events carry only the doctor id and date. The WebSocket token is sent as the first message, not as a query parameter.
@@ -41,6 +45,7 @@ Create an empty `clinic_test` database, then run `pytest`. The tests start two r
 
 - 20 simultaneous requests for one slot give exactly one booking
 - a booking made on one server reaches a WebSocket on the other
+- reschedule (including two moves into one slot), doctor leave and patient search
 - cancel and rebook, invalid slots, login and token checks
 - password reset: single use, expiry, no account discovery, real SMTP delivery to a test inbox
 

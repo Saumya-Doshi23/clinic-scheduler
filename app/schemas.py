@@ -67,6 +67,16 @@ class AppointmentIn(BaseModel):
     patient_name: Name
 
 
+class RescheduleIn(BaseModel):
+    doctor_id: int
+    date: date
+    time: time
+
+
+class LeaveIn(BaseModel):
+    date: date
+
+
 class AppointmentOut(BaseModel):
     id: int
     doctor_id: int
@@ -77,6 +87,6 @@ class AppointmentOut(BaseModel):
 
 class SlotOut(BaseModel):
     time: str
-    status: str  # free | booked | past
+    status: str  # free | booked | past | off
     appointment_id: int | None = None
     patient_name: str | None = None

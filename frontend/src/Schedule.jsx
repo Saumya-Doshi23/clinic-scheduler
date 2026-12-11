@@ -27,6 +27,10 @@ export default function Schedule({ session, onLogout }) {
   const [receipt, setReceipt] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState(null);
+  const jumpTo = useRef(null);
   const latestRequest = useRef(0);
 
   const fail = useCallback(
@@ -63,6 +67,30 @@ export default function Schedule({ session, onLogout }) {
   }, [refresh]);
 
   useEffect(() => setConfirming(false), [selected]);
+
+  // After jumping to a search result, open that slot once the day has loaded.
+  useEffect(() => {
+    const slot = slots.find((s) => s.time === jumpTo.current);
+    if (slot) {
+      jumpTo.current = null;
+      setSelected(slot);
+    }
+  }, [slots]);
+
+  useEffect(() => {
+    const text = query.trim();
+    if (text.length < 2) return setResults(null);
+    let stale = false;
+    const timer = setTimeout(() => {
+      api(`/appointments?search=${encodeURIComponent(text)}`, { token })
+        .then((data) => !stale && setResults(data))
+        .catch(fail);
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [query, token, fail]);
 
   const connected = useLiveUpdates(
     token,
@@ -111,6 +139,48 @@ export default function Schedule({ session, onLogout }) {
     });
   }
 
+  function move(event) {
+    event.preventDefault();
+    const { id, patient, from } = moving;
+    const body = { doctor_id: doctorId, date, time: selected.time };
+    run(async () => {
+      await api(`/appointments/${id}/reschedule`, { token, body });
+      setMoving(null);
+      return { ...details("Appointment rescheduled", patient, body.time), number: id, was: from };
+    });
+  }
+
+  function startMoving() {
+    const { appointment_id: id, patient_name: patient, time } = selected;
+    const from = `${format(date, { day: "numeric", month: "short" })}, ${time}`;
+    setMoving({ id, patient, from });
+    setSelected(null);
+  }
+
+  function open(result) {
+    setQuery("");
+    setMoving(null);
+    if (result.doctor_id === doctorId && result.date === date) {
+      setSelected(slots.find((s) => s.time === result.time) ?? null);
+      return;
+    }
+    jumpTo.current = result.time;
+    setDoctorId(result.doctor_id);
+    setDate(result.date);
+  }
+
+  async function setLeave(onLeave) {
+    setError("");
+    try {
+      if (onLeave) await api(`/doctors/${doctorId}/leave`, { token, body: { date } });
+      else await api(`/doctors/${doctorId}/leave?date=${date}`, { token, method: "DELETE" });
+    } catch (err) {
+      fail(err);
+    }
+    setSelected(null);
+    refresh();
+  }
+
   // The chosen slot can change under us when another desk books or cancels it.
   // While our own request is in flight, a change is ours, so say nothing.
   const current = selected && slots.find((s) => s.time === selected.time);
@@ -121,6 +191,7 @@ export default function Schedule({ session, onLogout }) {
   const doctor = doctors[index];
   const booked = slots.filter((s) => s.status === "booked").length;
   const free = slots.filter((s) => s.status === "free").length;
+  const leave = slots.some((s) => s.status === "off");
   const filled = slots.length ? Math.round((booked / slots.length) * 100) : 0;
   // A week of quick picks that keeps the chosen day in view.
   const first = date > addDays(today(), 6) ? addDays(date, -3) : today();
@@ -165,6 +236,43 @@ export default function Schedule({ session, onLogout }) {
           </p>
         </header>
 
+        <section className="search">
+          <input
+            type="search"
+            aria-label="Find a patient"
+            placeholder="Find a patient by name"
+            value={query}
+            maxLength={80}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {results && (
+            <ul className="results">
+              {results.length === 0 && <li className="empty">No upcoming appointment with that name.</li>}
+              {results.map((r) => (
+                <li key={r.id}>
+                  <button onClick={() => open(r)}>
+                    <strong>{r.patient_name}</strong>
+                    <span>
+                      {format(r.date, { weekday: "short", day: "numeric", month: "short" })} at {r.time} with{" "}
+                      {doctors.find((d) => d.id === r.doctor_id)?.name}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {moving && (
+          <div className="moving" role="status">
+            <p>
+              Moving <strong>{moving.patient}</strong> from {moving.from}. Pick a new free slot, on any day or
+              doctor.
+            </p>
+            <button onClick={() => { setMoving(null); setSelected(null); }}>Stop moving</button>
+          </div>
+        )}
+
         <section className="datebar">
           <div className="week" aria-label="Days">
             {week.map((day) => (
@@ -192,7 +300,17 @@ export default function Schedule({ session, onLogout }) {
             <span style={{ width: `${filled}%` }} />
           </div>
           <p className="percent">{filled}% full</p>
+          {!leave && free > 0 && (
+            <button className="chip" onClick={() => setLeave(true)}>Mark day as leave</button>
+          )}
         </section>
+
+        {leave && (
+          <div className="moving leave" role="status">
+            <p>{doctor?.name} is on leave this day. No bookings can be made.</p>
+            <button onClick={() => setLeave(false)}>Remove leave</button>
+          </div>
+        )}
 
         {error && <p className="error banner" role="alert">{error}</p>}
 
@@ -207,11 +325,11 @@ export default function Schedule({ session, onLogout }) {
                   <button
                     key={slot.time}
                     className={`slot ${slot.status}${selected?.time === slot.time ? " selected" : ""}`}
-                    disabled={slot.status === "past"}
+                    disabled={slot.status === "past" || slot.status === "off"}
                     onClick={() => setSelected(slot)}
                   >
                     <time>{slot.time}</time>
-                    <span>{slot.patient_name ?? (slot.status === "past" ? "Over" : "Free")}</span>
+                    <span>{slot.patient_name ?? ({ past: "Over", off: "On leave" }[slot.status] ?? "Free")}</span>
                   </button>
                 ))}
               </div>
@@ -230,6 +348,14 @@ export default function Schedule({ session, onLogout }) {
             <p className="error" role="alert">
               This appointment was just cancelled at another desk.
             </p>
+          ) : selected.status === "free" && moving ? (
+            <form onSubmit={move}>
+              <p>
+                Move <strong>{moving.patient}</strong> to {format(date, { day: "numeric", month: "short" })},{" "}
+                {selected.time} with {doctor?.name}?
+              </p>
+              <button className="primary" disabled={busy}>Move appointment</button>
+            </form>
           ) : selected.status === "free" ? (
             <form onSubmit={book} key={selected.time}>
               <label>
@@ -251,6 +377,7 @@ export default function Schedule({ session, onLogout }) {
               <p>
                 <strong>{selected.patient_name}</strong> is booked at {selected.time}.
               </p>
+              <button className="primary wide" onClick={startMoving}>Reschedule</button>
               <button className="danger" onClick={() => setConfirming(true)}>Cancel appointment</button>
             </>
           )}
@@ -268,6 +395,11 @@ export default function Schedule({ session, onLogout }) {
               <dt>Doctor</dt><dd>{receipt.doctor}</dd>
               <dt>Day</dt><dd>{format(receipt.day, { weekday: "short", day: "numeric", month: "long" })}</dd>
               <dt>Time</dt><dd>{receipt.time}</dd>
+              {receipt.was && (
+                <>
+                  <dt>Earlier</dt><dd>{receipt.was}</dd>
+                </>
+              )}
               <dt>Booking number</dt><dd>{receipt.number}</dd>
             </dl>
             <button className="primary" autoFocus onClick={() => setReceipt(null)}>Done</button>
