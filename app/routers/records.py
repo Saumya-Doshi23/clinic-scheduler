@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.access import get_patient, log_access, require
 from app.db import get_db
+from app.demo import not_in_demo
 from app.models import Medicine, Patient, Prescription, Report, User, Visit
 from app.scheduling import clinic_now
 from app.schemas import PrescriptionOut, ReportOut, VisitIn, VisitOut
@@ -133,7 +134,13 @@ def reports(patient_id: int, db: Session = Depends(get_db), user: User = Depends
     return [report_out(r, user) for r in rows]
 
 
-@router.post("/patients/{patient_id}/reports", response_model=ReportOut, status_code=201)
+@router.post(
+    "/patients/{patient_id}/reports",
+    response_model=ReportOut,
+    status_code=201,
+    # Strangers must not be able to host files on the public demo.
+    dependencies=[Depends(not_in_demo)],
+)
 def upload(
     patient_id: int,
     title: str = Form(min_length=2, max_length=80),

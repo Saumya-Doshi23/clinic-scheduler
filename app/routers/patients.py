@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.access import get_patient, log_access, require, treated_by
+from app.config import get_settings
 from app.db import get_db
 from app.models import Patient, User
 from app.schemas import PatientIn, PatientOut, ProfileIn
@@ -44,6 +45,8 @@ def create(
     body: PatientIn, db: Session = Depends(get_db), user: User = Depends(require("reception"))
 ) -> PatientOut:
     """A walk-in profile. With an email, the patient can use "Forgot password" to log in."""
+    if body.email and get_settings().demo_mode:
+        raise HTTPException(403, "The public demo does not store email addresses")
     patient = Patient(**body.model_dump(exclude={"email"}))
     if body.email:
         # An unguessable password: only the owner of the mailbox can replace it.

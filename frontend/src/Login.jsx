@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import AuthLayout from "./AuthLayout.jsx";
+
+const DEMO_ROLES = [
+  ["patient", "Patient", "Book, see check-ups and reports"],
+  ["doctor", "Doctor", "Today's patients and their history"],
+  ["reception", "Reception", "Bookings, walk-ins, medicine stock"],
+  ["admin", "Admin", "All records and the access log"],
+];
 
 const VIEWS = {
   login: { title: "Welcome back", action: "Log in", path: "/auth/login" },
@@ -14,6 +21,23 @@ export default function Login({ onLogin, message }) {
   const [info, setInfo] = useState(message);
   const [busy, setBusy] = useState(false);
   const { title, action, path } = VIEWS[view];
+  const [demo, setDemo] = useState(false);
+
+  useEffect(() => {
+    api("/config").then((config) => setDemo(config.demo)).catch(() => {});
+  }, []);
+
+  async function enter(role) {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api("/auth/demo", { body: { role } });
+      onLogin({ ...data, token: data.access_token });
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
 
   function show(next) {
     setView(next);
@@ -34,6 +58,25 @@ export default function Login({ onLogin, message }) {
       setError(err.message);
     }
     setBusy(false);
+  }
+
+  if (demo) {
+    return (
+      <AuthLayout>
+        <div className="demo">
+          <h2>Try the live demo</h2>
+          <p className="hint">Pick who you want to be. No password needed.</p>
+          {DEMO_ROLES.map(([role, label, what]) => (
+            <button key={role} type="button" disabled={busy} onClick={() => enter(role)}>
+              <strong>{label}</strong>
+              <small>{what}</small>
+            </button>
+          ))}
+          {error && <p className="error" role="alert">{error}</p>}
+          <p className="note">All patients here are made up. Changes are visible to other visitors and reset every night.</p>
+        </div>
+      </AuthLayout>
+    );
   }
 
   return (

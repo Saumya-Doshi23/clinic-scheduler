@@ -3,7 +3,7 @@ import { ProfileFields, Appointments, CheckUps, Prescriptions, Profile, Reports,
 import { useLoad, useSession } from "./session.js";
 
 export default function Patients({ openId, setOpenId, onReschedule }) {
-  const { role, call } = useSession();
+  const { role, demo, call } = useSession();
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
@@ -13,7 +13,7 @@ export default function Patients({ openId, setOpenId, onReschedule }) {
     event.preventDefault();
     setError("");
     try {
-      const body = { ...profileFrom(event.target), email: new FormData(event.target).get("email") };
+      const body = { ...profileFrom(event.target), email: new FormData(event.target).get("email") ?? "" };
       const patient = await call("/patients", { body });
       setAdding(false);
       list.reload();
@@ -38,7 +38,7 @@ export default function Patients({ openId, setOpenId, onReschedule }) {
       {adding && (
         <form className="card" onSubmit={create}>
           <ProfileFields />
-          <label>Email (optional, lets the patient log in)<input name="email" type="email" /></label>
+          {!demo && <label>Email (optional, lets the patient log in)<input name="email" type="email" /></label>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary">Create profile</button>
         </form>

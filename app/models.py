@@ -201,3 +201,13 @@ class AccessLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
     patient: Mapped[Patient] = relationship()
+
+
+class Attempt(Base):
+    """Recent login and sign-up attempts, kept in the database so every instance sees them."""
+
+    __tablename__ = "attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

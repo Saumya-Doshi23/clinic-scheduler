@@ -252,7 +252,7 @@ function CheckUpForm({ patientId, onSaved }) {
 }
 
 export function Reports({ patientId }) {
-  const { role, token, call } = useSession();
+  const { role, demo, token, call } = useSession();
   const { data, error, reload } = useLoad(`/patients/${patientId}/reports`);
   const [problem, setProblem] = useState("");
   const [message, setMessage] = useState("");
@@ -286,7 +286,8 @@ export function Reports({ patientId }) {
 
   return (
     <section>
-      {role !== "admin" && (
+      {demo && <p className="muted">Uploading is switched off in the public demo.</p>}
+      {role !== "admin" && !demo && (
       <form className="card inline" onSubmit={upload}>
         <label className="grow">Report name<input name="title" required minLength={2} maxLength={80} placeholder="Blood test (CBC)" /></label>
         <label>Report date<input name="report_date" type="date" required defaultValue={today()} max={today()} /></label>

@@ -82,7 +82,7 @@ def clean(database):
         connection.execute(
             text(
                 "TRUNCATE appointments, prescriptions, visits, reports, reminders_sent, "
-                "password_resets, doctor_leaves, access_log CASCADE"
+                "password_resets, doctor_leaves, access_log, attempts CASCADE"
             )
         )
         connection.execute(text("UPDATE patients SET reminders = false"))

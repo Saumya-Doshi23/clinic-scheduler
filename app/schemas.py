@@ -12,7 +12,7 @@ Name = text(2, 80)
 Email = Annotated[
     str,
     StringConstraints(
-        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r'^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$'
     ),
 ]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^(\+?[0-9 -]{7,20})?$")]
@@ -53,6 +53,11 @@ class MeOut(BaseModel):
     role: str
     patient_id: int | None = None
     doctor_id: int | None = None
+    demo: bool = False
+
+
+class DemoLoginIn(BaseModel):
+    role: Literal["patient", "doctor", "reception", "admin"]
 
 
 class TokenOut(MeOut):

@@ -33,6 +33,19 @@ All permission rules are in `app/access.py`. Another person's record answers `40
 - **Access log:** each time staff or the admin view or change a patient record, a row records who, what and when. Only the admin can read it and the API offers no way to edit it. Someone with direct database access still could. Searching the patient list is not logged.
 - **Password reset:** single-use link, 30 minutes, only a hash stored, and older logins are signed out.
 
+## Security
+
+- Passwords are bcrypt hashes. A password reset signs out older logins.
+- Wrong logins are limited to 5 per account and address in 15 minutes, with looser limits per address and per account. Sign-up and forgot-password are limited too. The counts live in PostgreSQL, so all instances share them, and a burst of parallel requests cannot get past them.
+- Every record request is checked against the signed-in role (`app/access.py`).
+- Content-Security-Policy, frame blocking, `nosniff` and `no-store` on API answers.
+
+Known gaps: no two-factor login, email addresses are not verified at sign-up, uploads are not virus scanned, sign-up reveals whether an email is registered, and someone with many addresses could use the per-account limit to block a person's login for 15 minutes.
+
+## Public demo
+
+Set `DEMO_MODE=true` on an **empty** database to get made-up patients and one-click logins for all four roles, with no passwords. Sign-up, password reset, uploads and email are switched off, and everything is rebuilt each night. Both the one-click login and the wipe refuse to work on a database that holds real accounts or patients.
+
 ## Run locally
 
 Needs Python 3.12+, Node 22+ and PostgreSQL 16 (`docker compose up -d` starts one).
@@ -57,10 +70,10 @@ Create an empty `clinic_test` database, then run `pytest`. The tests start two r
 ## Deploy on Vercel
 
 1. Import the repository and add a PostgreSQL database (for example Neon).
-2. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET`, `STAFF_PASSWORD`, `ADMIN_PASSWORD` and `CRON_SECRET`.
+2. For a showcase set `DEMO_MODE=true`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET` and `CRON_SECRET`, and skip step 3. Otherwise set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET`, `STAFF_PASSWORD`, `ADMIN_PASSWORD` and `CRON_SECRET`.
 3. For emails also set `APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
 4. Deploy. The build runs the migrations and seed. `vercel.json` schedules the reminder job at 02:00 UTC (7:30 IST).
 
 ## Limits
 
-This is a portfolio demo. Do not store real medical data in it. A real clinic would need email verification at sign-up, rate limiting, a tamper-proof audit store, virus scanning of uploads, encrypted file storage and a review against health data law.
+This is a portfolio demo. Do not store real medical data in it. A real clinic would need email verification at sign-up, two-factor login, a tamper-proof audit store, virus scanning of uploads, encrypted file storage and a review against health data law.

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.db import get_db
+from app.demo import reset
 from app.mailer import send_mail
 from app.models import Patient, Prescription, ReminderSent, Visit
 from app.scheduling import clinic_now
@@ -60,9 +61,18 @@ def send_due_reminders(db: Session) -> int:
     return sent
 
 
-@router.get("/medicine-reminders")
-def run(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> dict[str, int]:
+def from_scheduler(authorization: str = Header(default="")) -> None:
     secret = get_settings().cron_secret
     if not secret or not hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
         raise HTTPException(401, "Not allowed")
+
+
+@router.get("/medicine-reminders", dependencies=[Depends(from_scheduler)])
+def run(db: Session = Depends(get_db)) -> dict[str, int]:
     return {"sent": send_due_reminders(db)}
+
+
+@router.get("/demo-reset", dependencies=[Depends(from_scheduler)])
+def demo_reset(db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Does nothing unless this is the public demo."""
+    return {"reset": reset(db)}

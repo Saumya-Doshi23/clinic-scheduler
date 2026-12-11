@@ -10,6 +10,9 @@ log = logging.getLogger("uvicorn.error")
 
 def send_mail(to: str, subject: str, body: str) -> bool:
     settings = get_settings()
+    if settings.demo_mode:
+        # Visitors can type anything, so the public demo sends no email at all.
+        return True
     if not settings.smtp_host:
         if os.environ.get("VERCEL"):
             log.error("SMTP_HOST is not set, so an email was not sent")

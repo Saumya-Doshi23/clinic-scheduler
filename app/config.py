@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     mail_from: str = "no-reply@clinic.local"
     # Protects the daily reminder job; Vercel sends it as a Bearer token.
     cron_secret: str = ""
+    # Public showcase: one-click logins, made-up data, wiped every night.
+    demo_mode: bool = False
 
     @staticmethod
     def _plain(url: str) -> str:
