@@ -1,26 +1,34 @@
 # Clinic Scheduler
 
-Live appointment booking for a clinic front desk. When one desk books or cancels a slot, every other open screen updates without a refresh, and the same slot can never be booked twice.
+A small clinic management app with separate logins for patients, doctors and the front desk. Appointments update live on every open screen, and the same slot can never be booked twice.
 
-![Day view](docs/screenshot.png)
+![Schedule](docs/screenshot.png)
 
 **Stack:** FastAPI, PostgreSQL, SQLAlchemy 2, Alembic, WebSockets, JWT, React (Vite)
 
+## Who can do what
+
+| | Patient | Doctor | Reception |
+|---|---|---|---|
+| Book, reschedule, cancel | own | | any patient |
+| Day schedule | free/taken only | own patients' names | all names |
+| Profile | own | read, own patients | all |
+| Check-ups | read own | write, own patients | no access |
+| Reports (upload, download) | own | own patients | no access |
+| Prescriptions | read own | own patients | read and dispense |
+| Medicine stock | | read | manage |
+| Doctor leave | | own | any doctor |
+
+All permission rules are in `app/access.py`. Another person's record answers `404`, the same as a missing one.
+
 ## Design decisions
 
-**No double booking.** A partial unique index on `(doctor_id, slot_date, start_time) WHERE status = 'booked'` makes the database enforce the rule. The API does not check "is it free?" first, because two requests can both pass that check. It inserts, and the second request gets `409 Conflict`. Cancelled rows are outside the index, so a freed slot can be booked again.
-
-**Live updates across instances.** Each write sends a PostgreSQL `NOTIFY` inside the same transaction, so the event is delivered only if the commit succeeds. Every instance with connected browsers `LISTEN`s and forwards the event to its own WebSockets. This works with more than one server and needs no Redis.
-
-**Dropped connections are expected.** The browser reconnects with a growing delay and refetches the day on every reconnect, so nothing missed while offline stays stale.
-
-**Reschedule is one row update.** The booking number stays the same, and if the new slot is taken the old booking is untouched.
-
-**Leave cannot strand patients.** A day with bookings cannot be marked as leave, and a row lock on the doctor stops a booking slipping in while leave is being saved.
-
-**Password reset.** The emailed link works once and expires in 30 minutes. Only a hash of its token is stored, the reply is the same for unknown emails, and a reset signs out older logins.
-
-**No patient data in events or URLs.** Events carry only the doctor id and date. The WebSocket token is sent as the first message, not as a query parameter.
+- **No double booking:** a partial unique index on `(doctor_id, slot_date, start_time) WHERE status = 'booked'`. The API inserts and lets the database reject the second request.
+- **Live updates across instances:** PostgreSQL `LISTEN/NOTIFY` inside the booking transaction. Events carry only doctor id and date.
+- **Stock cannot go negative or be given twice:** dispensing uses two conditional updates in one transaction, backed by a check constraint.
+- **Uploads:** type is judged by the file's first bytes, size is capped at 4 MB, and files are served only as attachments after a permission check. They are stored in PostgreSQL, which keeps the demo to one service.
+- **Reminders:** one email each morning listing the day's medicines, only for patients who opted in. A row per patient per day stops repeats.
+- **Password reset:** single-use link, 30 minutes, only a hash stored, and older logins are signed out.
 
 ## Run locally
 
@@ -29,34 +37,27 @@ Needs Python 3.12+, Node 22+ and PostgreSQL 16 (`docker compose up -d` starts on
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env          # set JWT_SECRET
+cp .env.example .env            # set JWT_SECRET and STAFF_PASSWORD
 alembic upgrade head
-python -m app.seed            # sample doctors
-uvicorn app.main:app --reload # http://localhost:8000
+python -m app.seed              # doctors, medicines, staff logins
+uvicorn app.main:app --reload   # http://localhost:8000
 ```
 
-For frontend work, run `npm install && npm run dev` inside `frontend/`. The built files in `frontend/dist` are committed so that deployment needs no Node step; run `npm run build` after changing the UI.
+Staff logins: `reception@clinic.demo`, `asha@clinic.demo`, `rohan@clinic.demo`, `neha@clinic.demo`, with your `STAFF_PASSWORD`. Patients sign up on the site.
 
-API docs are at `/api/docs`.
+For frontend work run `npm install && npm run dev` inside `frontend/`. The build in `frontend/dist` is committed, so run `npm run build` after UI changes.
 
 ## Tests
 
-Create an empty `clinic_test` database, then run `pytest`. The tests start two real server processes and cover:
-
-- 20 simultaneous requests for one slot give exactly one booking
-- a booking made on one server reaches a WebSocket on the other
-- reschedule (including two moves into one slot), doctor leave and patient search
-- cancel and rebook, invalid slots, login and token checks
-- password reset: single use, expiry, no account discovery, real SMTP delivery to a test inbox
+Create an empty `clinic_test` database, then run `pytest`. The tests start two real server processes and cover concurrent booking, permissions between patients and roles, uploads, dispensing, reminders, password reset and live updates.
 
 ## Deploy on Vercel
 
-1. Import the repository in Vercel.
-2. Add a PostgreSQL database (for example Neon).
-3. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED` (direct connection, needed for `LISTEN`) and `JWT_SECRET`.
-4. For password reset emails, set `APP_URL` (your site address), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
-5. Deploy. The build step runs the migrations and adds the sample doctors.
+1. Import the repository and add a PostgreSQL database (for example Neon).
+2. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET`, `STAFF_PASSWORD` and `CRON_SECRET`.
+3. For emails also set `APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
+4. Deploy. The build runs the migrations and seed. `vercel.json` schedules the reminder job at 02:00 UTC (7:30 IST).
 
 ## Limits
 
-This is a demo. Anyone can create a staff account and every account sees all appointments, so do not enter real patient details. A real clinic would need invite-only accounts, roles, rate limiting and an audit trail.
+This is a portfolio demo. Do not store real medical data in it. A real clinic would need email verification at sign-up, rate limiting, an access audit log, virus scanning of uploads, encrypted file storage and a review against health data law.

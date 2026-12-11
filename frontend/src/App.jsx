@@ -1,14 +1,15 @@
 import { useState } from "react";
 import Login from "./Login.jsx";
 import ResetPassword from "./ResetPassword.jsx";
-import Schedule from "./Schedule.jsx";
+import Shell from "./Shell.jsx";
 
 // sessionStorage: the login ends when the tab closes.
 const KEY = "clinic-session";
 
 function load() {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY));
+    const saved = JSON.parse(sessionStorage.getItem(KEY));
+    return saved?.role ? saved : null;
   } catch {
     return null;
   }
@@ -34,5 +35,5 @@ export default function App() {
 
   if (resetToken) return <ResetPassword token={resetToken} onDone={finishReset} />;
   if (!session) return <Login onLogin={save} message={message} />;
-  return <Schedule session={session} onLogout={() => save(null)} />;
+  return <Shell session={session} onLogout={() => save(null)} />;
 }

@@ -1,20 +1,29 @@
 from datetime import date, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app import realtime
+from app.access import get_patient, require
 from app.db import get_db
-from app.models import Appointment, Doctor, DoctorLeave, User
+from app.models import Appointment, Doctor, DoctorLeave, Patient, User
 from app.scheduling import clinic_now, is_past, slot_times
-from app.schemas import AppointmentIn, AppointmentOut, DoctorOut, LeaveIn, RescheduleIn, SlotOut
+from app.schemas import (
+    AppointmentIn,
+    AppointmentOut,
+    DoctorOut,
+    LeaveIn,
+    RescheduleIn,
+    SlotOut,
+)
 from app.security import current_user
 
-router = APIRouter(prefix="/api", tags=["appointments"], dependencies=[Depends(current_user)])
+router = APIRouter(prefix="/api", tags=["appointments"])
 
 MAX_DAYS_AHEAD = 90
+MAX_UPCOMING_PER_PATIENT = 5
 
 
 def find_doctor(db: Session, doctor_id: int, lock: str | None = None) -> Doctor:
@@ -54,24 +63,46 @@ def as_out(appointment: Appointment) -> AppointmentOut:
     return AppointmentOut(
         id=appointment.id,
         doctor_id=appointment.doctor_id,
+        doctor_name=appointment.doctor.name,
+        patient_id=appointment.patient_id,
+        patient_name=appointment.patient.name,
         date=appointment.slot_date,
         time=appointment.start_time.strftime("%H:%M"),
-        patient_name=appointment.patient_name,
+        status=appointment.status,
     )
 
 
-@router.get("/doctors", response_model=list[DoctorOut])
+def own_appointment(db: Session, user: User, appointment_id: int) -> Appointment:
+    """The active appointment, locked, if this user is allowed to change it."""
+    appointment = db.scalar(
+        select(Appointment)
+        .where(Appointment.id == appointment_id, Appointment.status == "booked")
+        .with_for_update()
+    )
+    mine = user.patient and appointment and appointment.patient_id == user.patient.id
+    if appointment is None or (user.role == "patient" and not mine):
+        raise HTTPException(404, "No active appointment with this id")
+    if user.role == "patient" and is_past(appointment.slot_date, appointment.start_time):
+        raise HTTPException(422, "A past appointment cannot be changed")
+    return appointment
+
+
+@router.get("/doctors", response_model=list[DoctorOut], dependencies=[Depends(current_user)])
 def list_doctors(db: Session = Depends(get_db)):
     return db.scalars(select(Doctor).order_by(Doctor.id)).all()
 
 
 @router.get("/doctors/{doctor_id}/slots", response_model=list[SlotOut])
-def day_slots(doctor_id: int, date: date, db: Session = Depends(get_db)) -> list[SlotOut]:
+def day_slots(
+    doctor_id: int, date: date, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> list[SlotOut]:
     doctor = find_doctor(db, doctor_id)
     booked = {
         a.start_time: a
         for a in db.scalars(
-            select(Appointment).where(
+            select(Appointment)
+            .options(joinedload(Appointment.patient))
+            .where(
                 Appointment.doctor_id == doctor_id,
                 Appointment.slot_date == date,
                 Appointment.status == "booked",
@@ -79,21 +110,23 @@ def day_slots(doctor_id: int, date: date, db: Session = Depends(get_db)) -> list
         )
     }
     leave = on_leave(db, doctor_id, date)
+    sees_names = user.role == "reception" or user.doctor_id == doctor_id
+    own_id = user.patient.id if user.patient else None
     slots = []
     for start in slot_times(doctor):
-        label = start.strftime("%H:%M")
+        slot = SlotOut(time=start.strftime("%H:%M"), status="free")
         if appointment := booked.get(start):
-            slots.append(
-                SlotOut(
-                    time=label,
-                    status="booked",
-                    appointment_id=appointment.id,
-                    patient_name=appointment.patient_name,
-                )
-            )
-        else:
-            status = "past" if is_past(date, start) else "off" if leave else "free"
-            slots.append(SlotOut(time=label, status=status))
+            slot.status = "booked"
+            # Everyone else only learns that the slot is taken.
+            if sees_names or appointment.patient_id == own_id:
+                slot.appointment_id = appointment.id
+                slot.patient_id = appointment.patient_id
+                slot.patient_name = appointment.patient.name
+        elif is_past(date, start):
+            slot.status = "past"
+        elif leave:
+            slot.status = "off"
+        slots.append(slot)
     return slots
 
 
@@ -101,15 +134,32 @@ def day_slots(doctor_id: int, date: date, db: Session = Depends(get_db)) -> list
 def book(
     body: AppointmentIn,
     db: Session = Depends(get_db),
-    user: User = Depends(current_user),
+    user: User = Depends(require("patient", "reception")),
 ) -> AppointmentOut:
+    if user.role == "patient":
+        # Whatever id is sent, a patient books only for themselves. The row lock
+        # makes the limit below hold even for requests sent at the same moment.
+        patient = db.scalar(select(Patient).where(Patient.user_id == user.id).with_for_update())
+        upcoming = db.scalar(
+            select(func.count()).where(
+                Appointment.patient_id == patient.id,
+                Appointment.status == "booked",
+                Appointment.slot_date >= clinic_now().date(),
+            )
+        )
+        if upcoming >= MAX_UPCOMING_PER_PATIENT:
+            raise HTTPException(409, f"You can hold {MAX_UPCOMING_PER_PATIENT} upcoming appointments")
+    else:
+        if body.patient_id is None:
+            raise HTTPException(422, "Choose a patient")
+        patient = get_patient(db, user, body.patient_id, "reception")
     doctor = open_slot(db, body.doctor_id, body.date, body.time)
 
     appointment = Appointment(
-        doctor_id=doctor.id,
+        doctor=doctor,
+        patient=patient,
         slot_date=body.date,
         start_time=body.time,
-        patient_name=body.patient_name,
         booked_by=user.id,
     )
     db.add(appointment)
@@ -125,34 +175,17 @@ def book(
     return as_out(appointment)
 
 
-@router.get("/appointments", response_model=list[AppointmentOut])
-def search(search: str = Query(min_length=2, max_length=80), db: Session = Depends(get_db)):
-    """Upcoming appointments for a patient name."""
-    found = db.scalars(
-        select(Appointment)
-        .where(
-            Appointment.status == "booked",
-            Appointment.slot_date >= clinic_now().date(),
-            Appointment.patient_name.icontains(search.strip(), autoescape=True),
-        )
-        .order_by(Appointment.slot_date, Appointment.start_time)
-        .limit(20)
-    )
-    return [as_out(a) for a in found]
-
-
 @router.post("/appointments/{appointment_id}/reschedule", response_model=AppointmentOut)
-def reschedule(appointment_id: int, body: RescheduleIn, db: Session = Depends(get_db)) -> AppointmentOut:
-    open_slot(db, body.doctor_id, body.date, body.time)
-    appointment = db.scalar(
-        select(Appointment)
-        .where(Appointment.id == appointment_id, Appointment.status == "booked")
-        .with_for_update()
-    )
-    if appointment is None:
-        raise HTTPException(404, "No active appointment with this id")
+def reschedule(
+    appointment_id: int,
+    body: RescheduleIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("patient", "reception")),
+) -> AppointmentOut:
+    appointment = own_appointment(db, user, appointment_id)
+    doctor = open_slot(db, body.doctor_id, body.date, body.time)
     old_doctor, old_day = appointment.doctor_id, appointment.slot_date
-    appointment.doctor_id = body.doctor_id
+    appointment.doctor = doctor
     appointment.slot_date = body.date
     appointment.start_time = body.time
     # One UPDATE of one row: if the new slot is taken, the old booking stays as it was.
@@ -167,9 +200,50 @@ def reschedule(appointment_id: int, body: RescheduleIn, db: Session = Depends(ge
     return as_out(appointment)
 
 
-@router.post("/doctors/{doctor_id}/leave", status_code=204)
-def add_leave(doctor_id: int, body: LeaveIn, db: Session = Depends(get_db)) -> None:
+@router.post("/appointments/{appointment_id}/cancel", status_code=204)
+def cancel(
+    appointment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("patient", "reception")),
+) -> None:
+    appointment = own_appointment(db, user, appointment_id)
+    changed = db.execute(
+        update(Appointment)
+        .where(Appointment.id == appointment.id, Appointment.status == "booked")
+        .values(status="cancelled")
+    )
+    if changed.rowcount:
+        realtime.publish(db, appointment.doctor_id, appointment.slot_date.isoformat())
+    db.commit()
+
+
+@router.get("/patients/{patient_id}/appointments", response_model=list[AppointmentOut])
+def patient_appointments(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    get_patient(db, user, patient_id, "patient", "doctor", "reception")
+    rows = db.scalars(
+        select(Appointment)
+        .options(joinedload(Appointment.patient), joinedload(Appointment.doctor))
+        .where(Appointment.patient_id == patient_id)
+        .order_by(Appointment.slot_date.desc(), Appointment.start_time.desc())
+        .limit(100)
+    )
+    return [as_out(a) for a in rows]
+
+
+def leave_doctor(db: Session, user: User, doctor_id: int) -> None:
+    if user.role == "doctor" and user.doctor_id != doctor_id:
+        raise HTTPException(403, "Doctors can only change their own leave")
     find_doctor(db, doctor_id, lock="update")
+
+
+@router.post("/doctors/{doctor_id}/leave", status_code=204)
+def add_leave(
+    doctor_id: int,
+    body: LeaveIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("doctor", "reception")),
+) -> None:
+    leave_doctor(db, user, doctor_id)
     if body.date < clinic_now().date():
         raise HTTPException(422, "That day is already over")
     booked = db.scalar(
@@ -188,23 +262,13 @@ def add_leave(doctor_id: int, body: LeaveIn, db: Session = Depends(get_db)) -> N
 
 
 @router.delete("/doctors/{doctor_id}/leave", status_code=204)
-def remove_leave(doctor_id: int, date: date, db: Session = Depends(get_db)) -> None:
-    find_doctor(db, doctor_id, lock="update")
+def remove_leave(
+    doctor_id: int,
+    date: date,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("doctor", "reception")),
+) -> None:
+    leave_doctor(db, user, doctor_id)
     db.execute(delete(DoctorLeave).where(DoctorLeave.doctor_id == doctor_id, DoctorLeave.day == date))
     realtime.publish(db, doctor_id, date.isoformat())
-    db.commit()
-
-
-@router.post("/appointments/{appointment_id}/cancel", status_code=204)
-def cancel(appointment_id: int, db: Session = Depends(get_db)) -> None:
-    # A single conditional UPDATE, so cancelling twice cannot both succeed.
-    row = db.execute(
-        update(Appointment)
-        .where(Appointment.id == appointment_id, Appointment.status == "booked")
-        .values(status="cancelled")
-        .returning(Appointment.doctor_id, Appointment.slot_date)
-    ).first()
-    if row is None:
-        raise HTTPException(404, "No active appointment with this id")
-    realtime.publish(db, row.doctor_id, row.slot_date.isoformat())
     db.commit()

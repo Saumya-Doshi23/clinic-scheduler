@@ -6,8 +6,8 @@ export default function AuthLayout({ children }) {
       <section className="auth-art">
         <Brand />
         <div>
-          <h1>Every desk sees the same day.</h1>
-          <p>Book a slot at one counter and it fills in on every other screen straight away.</p>
+          <h1>Your clinic, in one place.</h1>
+          <p>Appointments, check-ups, medicines and reports for patients, doctors and the front desk.</p>
         </div>
         <ul className="sample" aria-hidden="true">
           <li className="taken"><time>10:00</time>Ravi Patel</li>

@@ -2,11 +2,16 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from app.routers import appointments, auth, live
+from app import reminders
+from app.routers import appointments, auth, live, medicines, patients, records
 
 app = FastAPI(title="Clinic Scheduler", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.include_router(auth.router)
 app.include_router(appointments.router)
+app.include_router(patients.router)
+app.include_router(records.router)
+app.include_router(medicines.router)
+app.include_router(reminders.router)
 app.include_router(live.router)
 
 

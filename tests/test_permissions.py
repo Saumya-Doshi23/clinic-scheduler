@@ -1,0 +1,76 @@
+"""The rules that matter most: nobody reads another person's medical data."""
+
+from helpers import book, slot
+
+PDF = b"%PDF-1.4 test report"
+
+
+def upload(client, patient_id: int, content: bytes = PDF, name: str = "cbc.pdf"):
+    return client.post(
+        f"/api/patients/{patient_id}/reports",
+        data={"title": "Blood test", "report_date": "2026-01-15"},
+        files={"file": (name, content, "application/pdf")},
+    )
+
+
+def test_patient_cannot_reach_another_patient(new_patient, day):
+    victim, attacker = new_patient("Meera Joshi"), new_patient("Someone Else")
+    number = book(victim, day).json()["id"]
+    report = upload(victim, victim.patient_id).json()["id"]
+    pid = victim.patient_id
+
+    for path in ("", "/appointments", "/visits", "/prescriptions", "/reports"):
+        assert attacker.get(f"/api/patients/{pid}{path}").status_code == 404, path
+    assert attacker.get(f"/api/reports/{report}/file").status_code == 404
+    assert attacker.delete(f"/api/reports/{report}").status_code == 404
+    assert upload(attacker, pid).status_code == 404
+    assert attacker.put(f"/api/patients/{pid}", json={"name": "Hacked"}).status_code == 404
+    assert attacker.post(f"/api/appointments/{number}/cancel").status_code == 404
+    body = {"doctor_id": 1, "date": day, "time": "12:00"}
+    assert attacker.post(f"/api/appointments/{number}/reschedule", json=body).status_code == 404
+
+    seen = slot(attacker, day)
+    assert seen["status"] == "booked"
+    assert seen["patient_name"] is None and seen["appointment_id"] is None
+    # Asking to book "for" someone else still books for yourself.
+    assert book(attacker, day, "11:00", patient_id=pid).json()["patient_id"] == attacker.patient_id
+
+
+def test_patient_cannot_use_staff_features(new_patient):
+    patient = new_patient()
+    assert patient.get("/api/patients").status_code == 403
+    assert patient.get("/api/medicines").status_code == 403
+    assert patient.post("/api/prescriptions/1/dispense").status_code == 403
+    own_visit = {"complaint": "cough", "diagnosis": "cold"}
+    assert patient.post(f"/api/patients/{patient.patient_id}/visits", json=own_visit).status_code == 403
+
+
+def test_reception_does_not_see_medical_records(reception, new_patient):
+    patient = new_patient()
+    report = upload(patient, patient.patient_id).json()["id"]
+    for path in ("visits", "reports"):
+        assert reception.get(f"/api/patients/{patient.patient_id}/{path}").status_code == 403
+    assert reception.get(f"/api/reports/{report}/file").status_code == 403
+
+
+def test_doctor_sees_only_their_own_patients(doctor, other_doctor, new_patient, day):
+    patient = new_patient()
+    pid = patient.patient_id
+    assert doctor.get(f"/api/patients/{pid}").status_code == 404
+    book(patient, day)
+    assert doctor.get(f"/api/patients/{pid}").status_code == 200
+    assert other_doctor.get(f"/api/patients/{pid}/visits").status_code == 404
+    assert slot(other_doctor, day)["patient_name"] is None
+
+
+def test_upload_checks_content_size_and_serves_as_attachment(new_patient):
+    patient = new_patient()
+    pid = patient.patient_id
+    assert upload(patient, pid, b"<script>alert(1)</script>", "x.pdf").status_code == 415
+    assert upload(patient, pid, PDF + b"0" * (4 * 1024 * 1024)).status_code == 413
+    saved = upload(patient, pid, name='../../a"b.pdf').json()
+    assert "/" not in saved["filename"] and '"' not in saved["filename"]
+    download = patient.get(f"/api/reports/{saved['id']}/file")
+    assert download.content == PDF
+    assert download.headers["content-disposition"].startswith("attachment")
+    assert download.headers["x-content-type-options"] == "nosniff"

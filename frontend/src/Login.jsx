@@ -4,7 +4,7 @@ import AuthLayout from "./AuthLayout.jsx";
 
 const VIEWS = {
   login: { title: "Welcome back", action: "Log in", path: "/auth/login" },
-  register: { title: "Set up your desk account", action: "Create account", path: "/auth/register" },
+  register: { title: "Create your patient account", action: "Create account", path: "/auth/register" },
   forgot: { title: "Reset your password", action: "Email me a reset link", path: "/auth/forgot-password" },
 };
 
@@ -28,7 +28,7 @@ export default function Login({ onLogin, message }) {
     setError("");
     try {
       const data = await api(path, { body });
-      if (view !== "forgot") return onLogin({ token: data.access_token, name: data.name });
+      if (view !== "forgot") return onLogin({ ...data, token: data.access_token });
       setInfo(data.message);
     } catch (err) {
       setError(err.message);
@@ -74,7 +74,7 @@ export default function Login({ onLogin, message }) {
         <button type="button" className="link" onClick={() => show(view === "login" ? "register" : "login")}>
           {view === "login" ? "Create a new account" : "Back to log in"}
         </button>
-        <p className="note">Demo project. Please do not enter real patient details.</p>
+        <p className="note">Demo project. Please do not enter real medical details.</p>
       </form>
     </AuthLayout>
   );

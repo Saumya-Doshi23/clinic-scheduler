@@ -24,22 +24,85 @@ def upgrade() -> None:
         sa.UniqueConstraint("name"),
     )
     op.create_table(
+        "medicines",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=80), nullable=False),
+        sa.Column("stock", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("low_at", sa.Integer(), server_default="20", nullable=False),
+        sa.CheckConstraint("stock >= 0", name="ck_stock_not_negative"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name"),
+    )
+    op.create_table(
+        "doctor_leaves",
+        sa.Column("doctor_id", sa.Integer(), nullable=False),
+        sa.Column("day", sa.Date(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["doctor_id"],
+            ["doctors.id"],
+        ),
+        sa.PrimaryKeyConstraint("doctor_id", "day"),
+    )
+    op.create_table(
         "users",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=80), nullable=False),
         sa.Column("email", sa.String(length=254), nullable=False),
         sa.Column("password_hash", sa.String(length=100), nullable=False),
+        sa.Column("role", sa.String(length=10), server_default="patient", nullable=False),
+        sa.Column("doctor_id", sa.Integer(), nullable=True),
+        sa.Column("token_version", sa.Integer(), server_default="0", nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.CheckConstraint("role IN ('patient', 'doctor', 'reception')", name="ck_user_role"),
+        sa.ForeignKeyConstraint(
+            ["doctor_id"],
+            ["doctors.id"],
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("email"),
+    )
+    op.create_table(
+        "password_resets",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("token_hash"),
+    )
+    op.create_index(op.f("ix_password_resets_user_id"), "password_resets", ["user_id"], unique=False)
+    op.create_table(
+        "patients",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=True),
+        sa.Column("name", sa.String(length=80), nullable=False),
+        sa.Column("phone", sa.String(length=20), server_default="", nullable=False),
+        sa.Column("date_of_birth", sa.Date(), nullable=True),
+        sa.Column("gender", sa.String(length=10), server_default="", nullable=False),
+        sa.Column("blood_group", sa.String(length=3), server_default="", nullable=False),
+        sa.Column("allergies", sa.String(length=300), server_default="", nullable=False),
+        sa.Column("reminders", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id"),
     )
     op.create_table(
         "appointments",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("doctor_id", sa.Integer(), nullable=False),
+        sa.Column("patient_id", sa.Integer(), nullable=False),
         sa.Column("slot_date", sa.Date(), nullable=False),
         sa.Column("start_time", sa.Time(), nullable=False),
-        sa.Column("patient_name", sa.String(length=80), nullable=False),
         sa.Column("status", sa.String(length=10), server_default="booked", nullable=False),
         sa.Column("booked_by", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -51,8 +114,13 @@ def upgrade() -> None:
             ["doctor_id"],
             ["doctors.id"],
         ),
+        sa.ForeignKeyConstraint(
+            ["patient_id"],
+            ["patients.id"],
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index(op.f("ix_appointments_patient_id"), "appointments", ["patient_id"], unique=False)
     op.create_index(
         "uq_active_slot",
         "appointments",
@@ -60,13 +128,103 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("status = 'booked'"),
     )
+    op.create_table(
+        "reminders_sent",
+        sa.Column("patient_id", sa.Integer(), nullable=False),
+        sa.Column("day", sa.Date(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["patient_id"],
+            ["patients.id"],
+        ),
+        sa.PrimaryKeyConstraint("patient_id", "day"),
+    )
+    op.create_table(
+        "reports",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("patient_id", sa.Integer(), nullable=False),
+        sa.Column("title", sa.String(length=80), nullable=False),
+        sa.Column("report_date", sa.Date(), nullable=False),
+        sa.Column("filename", sa.String(length=120), nullable=False),
+        sa.Column("content_type", sa.String(length=40), nullable=False),
+        sa.Column("size", sa.Integer(), nullable=False),
+        sa.Column("data", sa.LargeBinary(), nullable=False),
+        sa.Column("uploaded_by", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["patient_id"],
+            ["patients.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["uploaded_by"],
+            ["users.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_reports_patient_id"), "reports", ["patient_id"], unique=False)
+    op.create_table(
+        "visits",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("patient_id", sa.Integer(), nullable=False),
+        sa.Column("doctor_id", sa.Integer(), nullable=False),
+        sa.Column("visit_date", sa.Date(), nullable=False),
+        sa.Column("complaint", sa.String(length=300), nullable=False),
+        sa.Column("diagnosis", sa.String(length=300), nullable=False),
+        sa.Column("notes", sa.String(length=2000), server_default="", nullable=False),
+        sa.Column("follow_up_on", sa.Date(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["doctor_id"],
+            ["doctors.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["patient_id"],
+            ["patients.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_visits_patient_id"), "visits", ["patient_id"], unique=False)
+    op.create_table(
+        "prescriptions",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("visit_id", sa.Integer(), nullable=False),
+        sa.Column("medicine_id", sa.Integer(), nullable=False),
+        sa.Column("per_dose", sa.Integer(), nullable=False),
+        sa.Column("morning", sa.Boolean(), nullable=False),
+        sa.Column("afternoon", sa.Boolean(), nullable=False),
+        sa.Column("night", sa.Boolean(), nullable=False),
+        sa.Column("days", sa.Integer(), nullable=False),
+        sa.Column("dispensed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["medicine_id"],
+            ["medicines.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["visit_id"],
+            ["visits.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_prescriptions_visit_id"), "prescriptions", ["visit_id"], unique=False)
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_index(op.f("ix_prescriptions_visit_id"), table_name="prescriptions")
+    op.drop_table("prescriptions")
+    op.drop_index(op.f("ix_visits_patient_id"), table_name="visits")
+    op.drop_table("visits")
+    op.drop_index(op.f("ix_reports_patient_id"), table_name="reports")
+    op.drop_table("reports")
+    op.drop_table("reminders_sent")
     op.drop_index("uq_active_slot", table_name="appointments", postgresql_where=sa.text("status = 'booked'"))
+    op.drop_index(op.f("ix_appointments_patient_id"), table_name="appointments")
     op.drop_table("appointments")
+    op.drop_table("patients")
+    op.drop_index(op.f("ix_password_resets_user_id"), table_name="password_resets")
+    op.drop_table("password_resets")
     op.drop_table("users")
+    op.drop_table("doctor_leaves")
+    op.drop_table("medicines")
     op.drop_table("doctors")
     # ### end Alembic commands ###

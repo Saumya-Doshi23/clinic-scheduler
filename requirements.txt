@@ -4,6 +4,7 @@ fastapi==0.167.0
 psycopg[binary]==3.3.10
 pydantic-settings==2.16.4
 PyJWT==2.15.1
+python-multipart==0.0.34
 SQLAlchemy==2.1.10
 uvicorn==0.56.0
 websockets==17.4

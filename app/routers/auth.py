@@ -10,22 +10,42 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.mailer import send_reset_link
-from app.models import PasswordReset, User
-from app.schemas import ForgotPasswordIn, LoginIn, MessageOut, RegisterIn, ResetPasswordIn, TokenOut
-from app.security import create_token, hash_password, verify_password
+from app.models import PasswordReset, Patient, User
+from app.schemas import ForgotPasswordIn, LoginIn, MeOut, MessageOut, RegisterIn, ResetPasswordIn, TokenOut
+from app.security import create_token, current_user, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+def me_of(user: User) -> MeOut:
+    return MeOut(
+        name=user.name,
+        role=user.role,
+        patient_id=user.patient.id if user.patient else None,
+        doctor_id=user.doctor_id,
+    )
+
+
+def signed_in(user: User) -> TokenOut:
+    return TokenOut(access_token=create_token(user), **me_of(user).model_dump())
+
+
 @router.post("/register", response_model=TokenOut, status_code=201)
 def register(body: RegisterIn, db: Session = Depends(get_db)) -> TokenOut:
-    user = User(name=body.name, email=body.email, password_hash=hash_password(body.password))
+    """Public sign-up always creates a patient. Staff accounts come from app.seed."""
+    user = User(
+        name=body.name,
+        email=body.email,
+        password_hash=hash_password(body.password),
+        role="patient",
+        patient=Patient(name=body.name),
+    )
     db.add(user)
     try:
         db.commit()
     except IntegrityError:
         raise HTTPException(409, "This email is already registered") from None
-    return TokenOut(access_token=create_token(user), name=user.name)
+    return signed_in(user)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -33,7 +53,12 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> TokenOut:
     user = db.scalar(select(User).where(User.email == body.email))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "Wrong email or password")
-    return TokenOut(access_token=create_token(user), name=user.name)
+    return signed_in(user)
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: User = Depends(current_user)) -> MeOut:
+    return me_of(user)
 
 
 RESET_MINUTES = 30

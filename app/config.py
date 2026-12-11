@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     mail_from: str = "no-reply@clinic.local"
+    # Protects the daily reminder job; Vercel sends it as a Bearer token.
+    cron_secret: str = ""
 
     @staticmethod
     def _plain(url: str) -> str:
