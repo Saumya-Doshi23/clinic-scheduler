@@ -1,5 +1,5 @@
 // The parts of a patient record, shared by the patient's own pages and the staff view.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { download } from "./api.js";
 import { format, today } from "./dates.js";
 import { useLoad, useSession } from "./session.js";
@@ -74,11 +74,17 @@ export function Appointments({ patientId, onReschedule, onBook, onCancelled }) {
             ) : (
               <p className="empty">Nothing upcoming.</p>
             )}
-            {all.some((a) => !upcoming(a)) && (
-              <>
-                <h2>Earlier</h2>
-                <ul className="list">{all.filter((a) => !upcoming(a)).map(row)}</ul>
-              </>
+            {[
+              ["Past", all.filter((a) => a.status !== "cancelled" && !upcoming(a))],
+              ["Cancelled", all.filter((a) => a.status === "cancelled")],
+            ].map(
+              ([title, items]) =>
+                items.length > 0 && (
+                  <Fragment key={title}>
+                    <h2>{title}</h2>
+                    <ul className="list">{items.map(row)}</ul>
+                  </Fragment>
+                ),
             )}
           </>
         )}

@@ -21,10 +21,10 @@ export default function Login({ onLogin, message }) {
   const [info, setInfo] = useState(message);
   const [busy, setBusy] = useState(false);
   const { title, action, path } = VIEWS[view];
-  const [demo, setDemo] = useState(false);
+  const [demo, setDemo] = useState(null); // null until the server answers
 
   useEffect(() => {
-    api("/config").then((config) => setDemo(config.demo)).catch(() => {});
+    api("/config").then((config) => setDemo(config.demo)).catch(() => setDemo(false));
   }, []);
 
   async function enter(role) {
@@ -58,6 +58,14 @@ export default function Login({ onLogin, message }) {
       setError(err.message);
     }
     setBusy(false);
+  }
+
+  if (demo === null) {
+    return (
+      <AuthLayout>
+        <p className="muted" role="status">Loading…</p>
+      </AuthLayout>
+    );
   }
 
   if (demo) {
