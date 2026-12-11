@@ -1,6 +1,6 @@
 # Clinic Scheduler
 
-A small clinic management app with separate logins for patients, doctors and the front desk. Appointments update live on every open screen, and the same slot can never be booked twice.
+A small clinic management app with separate logins for patients, doctors, the front desk and an admin. Appointments update live on every open screen, and the same slot can never be booked twice.
 
 ![Schedule](docs/screenshot.png)
 
@@ -8,18 +8,18 @@ A small clinic management app with separate logins for patients, doctors and the
 
 ## Who can do what
 
-| | Patient | Doctor | Reception |
-|---|---|---|---|
-| Book, reschedule | own | | any patient |
-| Cancel | own | own appointments (patient is emailed) | any patient (patient is emailed) |
-| Upcoming appointment list | own | own | per patient |
-| Day schedule | free/taken only | own patients' names | all names |
-| Profile | own | read, own patients | all |
-| Check-ups | read own | write, own patients | no access |
-| Reports (upload, download) | own | own patients | no access |
-| Prescriptions | read own | own patients | read and dispense |
-| Medicine stock | | read | manage |
-| Doctor leave | | own | any doctor |
+| | Patient | Doctor | Reception | Admin |
+|---|---|---|---|---|
+| Book, reschedule | own | | any patient | no |
+| Cancel | own | own appointments (patient is emailed) | any patient (patient is emailed) | no |
+| Upcoming appointment list | own | own | per patient | per patient |
+| Day schedule | free/taken only | own patients' names | all names | no |
+| Profile | own | read, own patients | all | read all |
+| Check-ups | read own | write, own patients | no access | read all |
+| Reports (upload, download) | own | own patients | no access | download all |
+| Prescriptions | read own | own patients | read and dispense | read all |
+| Medicine stock | | read | manage |  |
+| Doctor leave | | own | any doctor |  |
 
 All permission rules are in `app/access.py`. Another person's record answers `404`, the same as a missing one.
 
@@ -39,13 +39,13 @@ Needs Python 3.12+, Node 22+ and PostgreSQL 16 (`docker compose up -d` starts on
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # set JWT_SECRET and STAFF_PASSWORD
+cp .env.example .env            # set JWT_SECRET, STAFF_PASSWORD, ADMIN_PASSWORD
 alembic upgrade head
 python -m app.seed              # doctors, medicines, staff logins
 uvicorn app.main:app --reload   # http://localhost:8000
 ```
 
-Staff logins: `reception@clinic.demo`, `asha@clinic.demo`, `rohan@clinic.demo`, `neha@clinic.demo`, with your `STAFF_PASSWORD`. Patients sign up on the site.
+Staff logins: `reception@clinic.demo`, `asha@clinic.demo`, `rohan@clinic.demo`, `neha@clinic.demo`, with your `STAFF_PASSWORD`. The admin login is `admin@clinic.demo` with your `ADMIN_PASSWORD` (12+ characters). Patients sign up on the site.
 
 For frontend work run `npm install && npm run dev` inside `frontend/`. The build in `frontend/dist` is committed, so run `npm run build` after UI changes.
 
@@ -56,7 +56,7 @@ Create an empty `clinic_test` database, then run `pytest`. The tests start two r
 ## Deploy on Vercel
 
 1. Import the repository and add a PostgreSQL database (for example Neon).
-2. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET`, `STAFF_PASSWORD` and `CRON_SECRET`.
+2. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET`, `STAFF_PASSWORD`, `ADMIN_PASSWORD` and `CRON_SECRET`.
 3. For emails also set `APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
 4. Deploy. The build runs the migrations and seed. `vercel.json` schedules the reminder job at 02:00 UTC (7:30 IST).
 

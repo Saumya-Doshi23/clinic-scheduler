@@ -24,7 +24,7 @@ def as_out(patient: Patient) -> PatientOut:
 def directory(
     search: str = "",
     db: Session = Depends(get_db),
-    user: User = Depends(require("reception", "doctor")),
+    user: User = Depends(require("reception", "doctor", "admin")),
 ):
     query = select(Patient).options(joinedload(Patient.user)).order_by(Patient.name).limit(50)
     if user.role == "doctor":
@@ -61,7 +61,7 @@ def create(body: PatientIn, db: Session = Depends(get_db)) -> PatientOut:
 
 @router.get("/{patient_id}", response_model=PatientOut)
 def profile(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    return as_out(get_patient(db, user, patient_id, "patient", "doctor", "reception"))
+    return as_out(get_patient(db, user, patient_id, "patient", "doctor", "reception", "admin"))
 
 
 @router.put("/{patient_id}", response_model=PatientOut)

@@ -52,6 +52,7 @@ export default function Patients({ openId, setOpenId, onReschedule }) {
         onChange={(e) => setSearch(e.target.value)}
       />
       {list.data?.length === 0 && <p className="empty">No patient found.</p>}
+      {list.data?.length === 50 && <p className="muted">Showing the first 50. Search to find others.</p>}
       <ul className="list">
         {list.data?.map((p) => (
           <li key={p.id}>
@@ -74,7 +75,7 @@ function Record({ patientId, onBack, onReschedule }) {
   const patient = useLoad(`/patients/${patientId}`);
   // Reception does not see diagnoses or reports.
   const tabs =
-    role === "doctor"
+    role === "doctor" || role === "admin"
       ? { "Check-ups": CheckUps, Reports, Medicines: Prescriptions, Appointments, Profile }
       : { Appointments, Medicines: Prescriptions, Profile };
   const [tab, setTab] = useState(Object.keys(tabs)[0]);

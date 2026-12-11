@@ -106,3 +106,27 @@ def test_doctor_sees_history_written_by_another_doctor(doctor, other_doctor, new
     book(patient, day, "11:00")
     assert [v["diagnosis"] for v in doctor.get(f"/api/patients/{pid}/visits").json()] == ["cavity"]
     assert len(doctor.get(f"/api/patients/{pid}/reports").json()) == 1
+
+
+def test_admin_reads_every_record_but_changes_nothing(admin, new_patient, day):
+    patient = new_patient(f"Admin Check {time.time_ns()}")
+    name = patient.get(f"/api/patients/{patient.patient_id}").json()["name"]
+    pid = patient.patient_id
+    number = book(patient, day).json()["id"]
+    report = upload(patient, pid).json()["id"]
+
+    assert pid in [p["id"] for p in admin.get("/api/patients", params={"search": name}).json()]
+    for path in ("", "/appointments", "/visits", "/prescriptions", "/reports"):
+        assert admin.get(f"/api/patients/{pid}{path}").status_code == 200, path
+    assert admin.get(f"/api/reports/{report}/file").content == PDF
+
+    visit = {"complaint": "cough", "diagnosis": "cold"}
+    assert admin.post(f"/api/patients/{pid}/visits", json=visit).status_code == 403
+    assert upload(admin, pid).status_code == 403
+    assert admin.delete(f"/api/reports/{report}").status_code == 403
+    assert admin.put(f"/api/patients/{pid}", json={"name": "Changed"}).status_code == 403
+    assert admin.post("/api/patients", json={"name": "New Person"}).status_code == 403
+    assert admin.post(f"/api/appointments/{number}/cancel").status_code == 403
+    assert book(admin, day, "11:00", patient_id=pid).status_code == 403
+    assert admin.post("/api/doctors/1/leave", json={"date": day}).status_code == 403
+    assert admin.post("/api/prescriptions/1/dispense").status_code == 403

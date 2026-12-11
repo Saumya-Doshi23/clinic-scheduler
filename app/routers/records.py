@@ -68,7 +68,7 @@ def visits_of(db: Session, patient_id: int) -> list[Visit]:
 @router.get("/patients/{patient_id}/visits", response_model=list[VisitOut])
 def check_ups(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     # Reception handles bookings and medicines, not diagnoses.
-    get_patient(db, user, patient_id, "patient", "doctor")
+    get_patient(db, user, patient_id, "patient", "doctor", "admin")
     return [visit_out(v) for v in visits_of(db, patient_id)]
 
 
@@ -100,7 +100,7 @@ def add_check_up(
 
 @router.get("/patients/{patient_id}/prescriptions", response_model=list[PrescriptionOut])
 def prescriptions(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    get_patient(db, user, patient_id, "patient", "doctor", "reception")
+    get_patient(db, user, patient_id, "patient", "doctor", "reception", "admin")
     return [prescription_out(p) for v in visits_of(db, patient_id) for p in v.prescriptions]
 
 
@@ -117,7 +117,7 @@ def report_out(report: Report, user: User) -> ReportOut:
 
 @router.get("/patients/{patient_id}/reports", response_model=list[ReportOut])
 def reports(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    get_patient(db, user, patient_id, "patient", "doctor")
+    get_patient(db, user, patient_id, "patient", "doctor", "admin")
     rows = db.scalars(
         select(Report)
         .where(Report.patient_id == patient_id)
@@ -168,7 +168,7 @@ def find_report(db: Session, user: User, report_id: int) -> Report:
     report = db.get(Report, report_id)
     if report is None:
         raise HTTPException(404, "Report not found")
-    get_patient(db, user, report.patient_id, "patient", "doctor")
+    get_patient(db, user, report.patient_id, "patient", "doctor", "admin")
     return report
 
 

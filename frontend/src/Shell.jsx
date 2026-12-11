@@ -11,8 +11,9 @@ const PAGES = {
   patient: ["My appointments", "Book appointment", "Medicines", "Check-ups", "Reports", "Profile"],
   doctor: ["Booked appointments", "Schedule", "Patients"],
   reception: ["Schedule", "Patients", "Medicine stock"],
+  admin: ["Patients"],
 };
-const ROLE_NAMES = { patient: "Patient", doctor: "Doctor", reception: "Reception" };
+const ROLE_NAMES = { patient: "Patient", doctor: "Doctor", reception: "Reception", admin: "Admin" };
 
 export default function Shell({ session, onLogout }) {
   const { role, patient_id: patientId, name } = session;

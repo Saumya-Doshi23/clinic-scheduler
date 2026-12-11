@@ -254,7 +254,7 @@ def upcoming_for_doctor(db: Session = Depends(get_db), user: User = Depends(requ
 
 @router.get("/patients/{patient_id}/appointments", response_model=list[AppointmentOut])
 def patient_appointments(patient_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    get_patient(db, user, patient_id, "patient", "doctor", "reception")
+    get_patient(db, user, patient_id, "patient", "doctor", "reception", "admin")
     rows = db.scalars(
         select(Appointment)
         .options(joinedload(Appointment.patient), joinedload(Appointment.doctor))

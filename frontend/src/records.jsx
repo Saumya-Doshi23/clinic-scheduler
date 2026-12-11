@@ -19,7 +19,8 @@ export function Appointments({ patientId, onReschedule, onBook, onCancelled }) {
   const [cancelling, setCancelling] = useState(null);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
-  const canChange = (a) => role !== "doctor" || a.doctor_id === ownDoctor;
+  const canChange = (a) =>
+    role === "patient" || role === "reception" || (role === "doctor" && a.doctor_id === ownDoctor);
 
   async function cancel(a) {
     setProblem("");
@@ -251,7 +252,7 @@ function CheckUpForm({ patientId, onSaved }) {
 }
 
 export function Reports({ patientId }) {
-  const { token, call } = useSession();
+  const { role, token, call } = useSession();
   const { data, error, reload } = useLoad(`/patients/${patientId}/reports`);
   const [problem, setProblem] = useState("");
   const [message, setMessage] = useState("");
@@ -285,12 +286,14 @@ export function Reports({ patientId }) {
 
   return (
     <section>
+      {role !== "admin" && (
       <form className="card inline" onSubmit={upload}>
         <label className="grow">Report name<input name="title" required minLength={2} maxLength={80} placeholder="Blood test (CBC)" /></label>
         <label>Report date<input name="report_date" type="date" required defaultValue={today()} max={today()} /></label>
         <label className="grow">File (PDF, PNG or JPG, up to 4 MB)<input name="file" type="file" required accept=".pdf,.png,.jpg,.jpeg" /></label>
         <button className="primary" disabled={busy}>{busy ? "Uploading…" : "Upload report"}</button>
       </form>
+      )}
       {message && <p className="success" role="status">{message}</p>}
       {problem && <p className="error" role="alert">{problem}</p>}
       <State data={data} error={error} empty="No reports uploaded yet.">
@@ -391,7 +394,7 @@ export function Profile({ patientId }) {
       )}
       {message && <p className="success" role="status">{message}</p>}
       {problem && <p className="error" role="alert">{problem}</p>}
-      {role !== "doctor" && <button className="primary">Save profile</button>}
+      {(role === "patient" || role === "reception") && <button className="primary">Save profile</button>}
     </form>
   );
 }

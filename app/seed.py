@@ -53,6 +53,11 @@ def seed() -> None:
                             password_hash=hash_password(password),
                         )
                     )
+        # The admin can read every patient's record, so it has its own password.
+        admin_password = os.environ.get("ADMIN_PASSWORD", "")
+        email = "admin@clinic.demo"
+        if len(admin_password) >= 12 and not db.scalar(select(User.id).where(User.email == email)):
+            db.add(User(name="Admin", email=email, role="admin", password_hash=hash_password(admin_password)))
         db.commit()
 
 

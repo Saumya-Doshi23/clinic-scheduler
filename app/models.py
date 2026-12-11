@@ -23,7 +23,7 @@ class User(Base):
     """A login. What it may see depends on `role`."""
 
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("role IN ('patient', 'doctor', 'reception')", name="ck_user_role"),)
+    __table_args__ = (CheckConstraint("role IN ('patient', 'doctor', 'reception', 'admin')", name="ck_user_role"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/clinic_test")
 SECRET = "test-only-secret-that-is-long-enough-123"
 STAFF_PASSWORD = "staff-password-1"
+ADMIN_PASSWORD = "admin-password-for-tests"
 os.environ.update(
     DATABASE_URL=DB_URL,
     DATABASE_URL_UNPOOLED="",
@@ -28,6 +29,7 @@ os.environ.update(
     SMTP_USER="",
     CRON_SECRET="cron-test-secret",
     STAFF_PASSWORD=STAFF_PASSWORD,
+    ADMIN_PASSWORD=ADMIN_PASSWORD,
 )
 
 
@@ -98,6 +100,12 @@ def client_for(base: str, data: dict) -> httpx.Client:
 def staff(base: str, email: str) -> httpx.Client:
     body = {"email": email, "password": STAFF_PASSWORD}
     return client_for(base, httpx.post(f"{base}/api/auth/login", json=body).json())
+
+
+@pytest.fixture
+def admin(servers):
+    body = {"email": "admin@clinic.demo", "password": ADMIN_PASSWORD}
+    return client_for(servers[0], httpx.post(f"{servers[0]}/api/auth/login", json=body).json())
 
 
 @pytest.fixture
