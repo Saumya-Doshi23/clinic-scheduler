@@ -1,11 +1,25 @@
 import { useState } from "react";
 import { api } from "./api.js";
-import Brand from "./Brand.jsx";
+import AuthLayout from "./AuthLayout.jsx";
 
-export default function Login({ onLogin }) {
-  const [isNew, setIsNew] = useState(false);
+const VIEWS = {
+  login: { title: "Welcome back", action: "Log in", path: "/auth/login" },
+  register: { title: "Set up your desk account", action: "Create account", path: "/auth/register" },
+  forgot: { title: "Reset your password", action: "Email me a reset link", path: "/auth/forgot-password" },
+};
+
+export default function Login({ onLogin, message }) {
+  const [view, setView] = useState("login");
   const [error, setError] = useState("");
+  const [info, setInfo] = useState(message);
   const [busy, setBusy] = useState(false);
+  const { title, action, path } = VIEWS[view];
+
+  function show(next) {
+    setView(next);
+    setError("");
+    setInfo("");
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -13,62 +27,55 @@ export default function Login({ onLogin }) {
     setBusy(true);
     setError("");
     try {
-      const data = await api(isNew ? "/auth/register" : "/auth/login", { body });
-      onLogin({ token: data.access_token, name: data.name });
+      const data = await api(path, { body });
+      if (view !== "forgot") return onLogin({ token: data.access_token, name: data.name });
+      setInfo(data.message);
     } catch (err) {
       setError(err.message);
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (
-    <main className="auth">
-      <section className="auth-art">
-        <Brand />
-        <div>
-          <h1>Every desk sees the same day.</h1>
-          <p>Book a slot at one counter and it fills in on every other screen straight away.</p>
-        </div>
-        <ul className="sample" aria-hidden="true">
-          <li className="taken"><time>10:00</time>Ravi Patel</li>
-          <li className="arriving"><time>10:30</time>Meera Joshi</li>
-          <li><time>11:00</time>Free</li>
-        </ul>
-      </section>
-
-      <section className="auth-form">
-        <form onSubmit={submit}>
-          <h2>{isNew ? "Set up your desk account" : "Welcome back"}</h2>
-          {isNew && (
-            <label>
-              Your name
-              <input name="name" required minLength={2} maxLength={80} autoComplete="name" />
-            </label>
-          )}
+    <AuthLayout>
+      <form onSubmit={submit} key={view}>
+        <h2>{title}</h2>
+        {view === "forgot" && <p className="hint">Enter your account email. The link works for 30 minutes.</p>}
+        {info && <p className="success" role="status">{info}</p>}
+        {view === "register" && (
           <label>
-            Email
-            <input name="email" type="email" required autoComplete="email" />
+            Your name
+            <input name="name" required minLength={2} maxLength={80} autoComplete="name" />
           </label>
+        )}
+        <label>
+          Email
+          <input name="email" type="email" required autoComplete="email" />
+        </label>
+        {view !== "forgot" && (
           <label>
             Password
             <input
               name="password"
               type="password"
               required
-              minLength={isNew ? 8 : 1}
-              autoComplete={isNew ? "new-password" : "current-password"}
+              minLength={view === "register" ? 8 : 1}
+              autoComplete={view === "register" ? "new-password" : "current-password"}
             />
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>
-            {isNew ? "Create account" : "Log in"}
+        )}
+        {view === "login" && (
+          <button type="button" className="link forgot" onClick={() => show("forgot")}>
+            Forgot password?
           </button>
-          <button type="button" className="link" onClick={() => { setIsNew(!isNew); setError(""); }}>
-            {isNew ? "I already have an account" : "Create a new account"}
-          </button>
-          <p className="note">Demo project. Please do not enter real patient details.</p>
-        </form>
-      </section>
-    </main>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{action}</button>
+        <button type="button" className="link" onClick={() => show(view === "login" ? "register" : "login")}>
+          {view === "login" ? "Create a new account" : "Back to log in"}
+        </button>
+        <p className="note">Demo project. Please do not enter real patient details.</p>
+      </form>
+    </AuthLayout>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Login from "./Login.jsx";
+import ResetPassword from "./ResetPassword.jsx";
 import Schedule from "./Schedule.jsx";
 
 // sessionStorage: the login ends when the tab closes.
@@ -15,6 +16,8 @@ function load() {
 
 export default function App() {
   const [session, setSession] = useState(load);
+  const [resetToken, setResetToken] = useState(() => window.location.hash.match(/^#reset=([\w-]+)/)?.[1]);
+  const [message, setMessage] = useState("");
 
   function save(next) {
     if (next) sessionStorage.setItem(KEY, JSON.stringify(next));
@@ -22,6 +25,14 @@ export default function App() {
     setSession(next);
   }
 
-  if (!session) return <Login onLogin={save} />;
+  function finishReset(text) {
+    window.history.replaceState(null, "", window.location.pathname);
+    setResetToken(undefined);
+    setMessage(text);
+    save(null);
+  }
+
+  if (resetToken) return <ResetPassword token={resetToken} onDone={finishReset} />;
+  if (!session) return <Login onLogin={save} message={message} />;
   return <Schedule session={session} onLogout={() => save(null)} />;
 }

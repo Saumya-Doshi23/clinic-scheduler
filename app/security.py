@@ -22,31 +22,32 @@ def verify_password(password: str, password_hash: str) -> bool:
     return len(encoded) <= 72 and bcrypt.checkpw(encoded, password_hash.encode())
 
 
-def create_token(user_id: int) -> str:
+def create_token(user: User) -> str:
     settings = get_settings()
     expires = datetime.now(UTC) + timedelta(minutes=settings.token_minutes)
-    return jwt.encode({"sub": str(user_id), "exp": expires}, settings.jwt_secret, algorithm="HS256")
+    payload = {"sub": str(user.id), "ver": user.token_version, "exp": expires}
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def read_token(token: str) -> int | None:
+def user_from_token(db: Session, token: str) -> User | None:
     try:
         payload = jwt.decode(
             token,
             get_settings().jwt_secret,
             algorithms=["HS256"],
-            options={"require": ["sub", "exp"]},
+            options={"require": ["sub", "ver", "exp"]},
         )
-        return int(payload["sub"])
+        user = db.get(User, int(payload["sub"]))
     except (jwt.InvalidTokenError, ValueError):
         return None
+    return user if user and user.token_version == payload["ver"] else None
 
 
 def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
-    user_id = read_token(credentials.credentials) if credentials else None
-    user = db.get(User, user_id) if user_id else None
+    user = user_from_token(db, credentials.credentials) if credentials else None
     if user is None:
         raise HTTPException(401, "Please log in again")
     return user

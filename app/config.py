@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     token_minutes: int = 60 * 8
     clinic_timezone: str = "Asia/Kolkata"
 
+    # Public address of the site, used in emailed links. Never taken from the
+    # request, because a forged Host header would point the link elsewhere.
+    app_url: str = "http://localhost:8000"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_starttls: bool = True
+    smtp_user: str = ""
+    smtp_password: str = ""
+    mail_from: str = "no-reply@clinic.local"
+
     @staticmethod
     def _plain(url: str) -> str:
         return url.replace("postgres://", "postgresql://", 1)

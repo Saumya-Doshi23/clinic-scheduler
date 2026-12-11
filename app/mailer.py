@@ -1,0 +1,37 @@
+import logging
+import os
+import smtplib
+from email.message import EmailMessage
+
+from app.config import get_settings
+
+log = logging.getLogger("uvicorn.error")
+
+
+def send_reset_link(to: str, link: str, minutes: int) -> None:
+    settings = get_settings()
+    if not settings.smtp_host:
+        if os.environ.get("VERCEL"):
+            log.error("SMTP_HOST is not set, so the password reset email was not sent")
+        else:
+            # Local development: print the link instead of emailing it.
+            log.warning("Password reset link for %s: %s", to, link)
+        return
+
+    message = EmailMessage()
+    message["Subject"] = "Reset your Clinic Scheduler password"
+    message["From"] = settings.mail_from
+    message["To"] = to
+    message.set_content(
+        f"Open this link to choose a new password. It works once, for {minutes} minutes.\n\n"
+        f"{link}\n\nIf you did not ask for this, you can ignore this email."
+    )
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+            if settings.smtp_starttls:
+                smtp.starttls()
+            if settings.smtp_user:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException):
+        log.exception("Could not send the password reset email")

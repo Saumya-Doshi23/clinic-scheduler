@@ -17,6 +17,11 @@ os.environ.update(
     DATABASE_URL_UNPOOLED="",
     JWT_SECRET="test-only-secret-that-is-long-enough-123",
     CLINIC_TIMEZONE="Asia/Kolkata",
+    APP_URL="http://clinic.test",
+    SMTP_HOST="127.0.0.1",
+    SMTP_PORT="8625",
+    SMTP_STARTTLS="false",
+    SMTP_USER="",
 )
 
 
@@ -89,4 +94,4 @@ def clean_appointments(database):
     from app.db import engine
 
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE appointments"))
+        connection.execute(text("TRUNCATE appointments, password_resets"))

@@ -24,7 +24,9 @@ export default function Schedule({ session, onLogout }) {
   const [slots, setSlots] = useState([]);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [receipt, setReceipt] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const latestRequest = useRef(0);
 
   const fail = useCallback(
@@ -60,11 +62,7 @@ export default function Schedule({ session, onLogout }) {
     refresh();
   }, [refresh]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(""), 3500);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  useEffect(() => setConfirming(false), [selected]);
 
   const connected = useLiveUpdates(
     token,
@@ -75,34 +73,49 @@ export default function Schedule({ session, onLogout }) {
     onLogout,
   );
 
-  async function run(action, done) {
+  async function run(action) {
     setError("");
+    setBusy(true);
     try {
-      await action();
-      setNotice(done);
+      setReceipt(await action());
     } catch (err) {
       fail(err);
     }
+    setBusy(false);
     setSelected(null);
     refresh();
+  }
+
+  // Copied at the moment of the action, so the confirmation stays correct even
+  // if the user changes doctor or day afterwards.
+  function details(title, patient, time) {
+    const doctor = doctors.find((d) => d.id === doctorId);
+    return { title, patient, time, doctor: doctor.name, day: date };
   }
 
   function book(event) {
     event.preventDefault();
     const patient_name = new FormData(event.target).get("patient_name");
     const body = { doctor_id: doctorId, date, time: selected.time, patient_name };
-    run(() => api("/appointments", { token, body }), `Booked ${patient_name} at ${selected.time}`);
+    run(async () => {
+      const created = await api("/appointments", { token, body });
+      return { ...details("Appointment booked", created.patient_name, created.time), number: created.id };
+    });
   }
 
-  const cancel = () =>
-    run(
-      () => api(`/appointments/${selected.appointment_id}/cancel`, { token, method: "POST" }),
-      `Cancelled the ${selected.time} appointment`,
-    );
+  function cancel() {
+    const { appointment_id: id, patient_name, time } = selected;
+    run(async () => {
+      await api(`/appointments/${id}/cancel`, { token, method: "POST" });
+      return { ...details("Appointment cancelled", patient_name, time), number: id, cancelled: true };
+    });
+  }
 
   // The chosen slot can change under us when another desk books or cancels it.
+  // While our own request is in flight, a change is ours, so say nothing.
   const current = selected && slots.find((s) => s.time === selected.time);
-  const takenMeanwhile = selected?.status === "free" && current?.status === "booked";
+  const takenMeanwhile = !busy && selected?.status === "free" && current?.status === "booked";
+  const freedMeanwhile = !busy && selected?.status === "booked" && current && current.appointment_id !== selected.appointment_id;
 
   const index = doctors.findIndex((d) => d.id === doctorId);
   const doctor = doctors[index];
@@ -213,27 +226,54 @@ export default function Schedule({ session, onLogout }) {
             <p className="error" role="alert">
               {selected.time} was just booked at another desk. Please pick a different slot.
             </p>
+          ) : freedMeanwhile ? (
+            <p className="error" role="alert">
+              This appointment was just cancelled at another desk.
+            </p>
           ) : selected.status === "free" ? (
             <form onSubmit={book} key={selected.time}>
               <label>
                 Patient name for {selected.time}
                 <input name="patient_name" required minLength={2} maxLength={80} autoFocus />
               </label>
-              <button className="primary">Book</button>
+              <button className="primary" disabled={busy}>Book</button>
             </form>
+          ) : confirming ? (
+            <>
+              <p>
+                Cancel <strong>{selected.patient_name}</strong>'s {selected.time} appointment?
+              </p>
+              <button className="danger" disabled={busy} onClick={cancel}>Yes, cancel it</button>
+              <button className="secondary" onClick={() => setConfirming(false)}>Keep appointment</button>
+            </>
           ) : (
             <>
               <p>
                 <strong>{selected.patient_name}</strong> is booked at {selected.time}.
               </p>
-              <button className="danger" onClick={cancel}>Cancel appointment</button>
+              <button className="danger" onClick={() => setConfirming(true)}>Cancel appointment</button>
             </>
           )}
           <button className="link" onClick={() => setSelected(null)}>Close</button>
         </aside>
       )}
 
-      {notice && !selected && <p className="toast" role="status">{notice}</p>}
+      {receipt && (
+        <div className="overlay">
+          <div className={receipt.cancelled ? "receipt cancelled" : "receipt"} role="dialog" aria-modal="true" aria-labelledby="receipt-title">
+            <span className="mark" aria-hidden="true">{receipt.cancelled ? "\u2715" : "\u2713"}</span>
+            <h2 id="receipt-title">{receipt.title}</h2>
+            <dl>
+              <dt>Patient</dt><dd>{receipt.patient}</dd>
+              <dt>Doctor</dt><dd>{receipt.doctor}</dd>
+              <dt>Day</dt><dd>{format(receipt.day, { weekday: "short", day: "numeric", month: "long" })}</dd>
+              <dt>Time</dt><dd>{receipt.time}</dd>
+              <dt>Booking number</dt><dd>{receipt.number}</dd>
+            </dl>
+            <button className="primary" autoFocus onClick={() => setReceipt(null)}>Done</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

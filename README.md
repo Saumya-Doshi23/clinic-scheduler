@@ -14,6 +14,8 @@ Live appointment booking for a clinic front desk. When one desk books or cancels
 
 **Dropped connections are expected.** The browser reconnects with a growing delay and refetches the day on every reconnect, so nothing missed while offline stays stale.
 
+**Password reset.** The emailed link works once and expires in 30 minutes. Only a hash of its token is stored, the reply is the same for unknown emails, and a reset signs out older logins.
+
 **No patient data in events or URLs.** Events carry only the doctor id and date. The WebSocket token is sent as the first message, not as a query parameter.
 
 ## Run locally
@@ -40,13 +42,15 @@ Create an empty `clinic_test` database, then run `pytest`. The tests start two r
 - 20 simultaneous requests for one slot give exactly one booking
 - a booking made on one server reaches a WebSocket on the other
 - cancel and rebook, invalid slots, login and token checks
+- password reset: single use, expiry, no account discovery, real SMTP delivery to a test inbox
 
 ## Deploy on Vercel
 
 1. Import the repository in Vercel.
 2. Add a PostgreSQL database (for example Neon).
 3. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED` (direct connection, needed for `LISTEN`) and `JWT_SECRET`.
-4. Deploy. The build step runs the migrations and adds the sample doctors.
+4. For password reset emails, set `APP_URL` (your site address), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
+5. Deploy. The build step runs the migrations and adds the sample doctors.
 
 ## Limits
 

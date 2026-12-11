@@ -2,10 +2,16 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.db import SessionLocal
 from app.realtime import hub
-from app.security import read_token
+from app.security import user_from_token
 
 router = APIRouter()
+
+
+def is_valid(token: str) -> bool:
+    with SessionLocal() as db:
+        return user_from_token(db, token) is not None
 
 
 @router.websocket("/api/ws")
@@ -14,12 +20,12 @@ async def live(socket: WebSocket) -> None:
     try:
         # The token arrives as the first message so it never shows up in URL logs.
         first = await asyncio.wait_for(socket.receive_json(), timeout=5)
-        user_id = read_token(str(first.get("token", "")))
+        token = str(first.get("token", ""))
     except (TimeoutError, ValueError, KeyError, AttributeError):
-        user_id = None
+        token = ""
     except WebSocketDisconnect:
         return
-    if user_id is None:
+    if not await asyncio.to_thread(is_valid, token):
         await socket.close(code=4401)
         return
 
