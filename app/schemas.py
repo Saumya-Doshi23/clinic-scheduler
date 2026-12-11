@@ -1,0 +1,67 @@
+from datetime import date, time
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
+
+
+class RegisterIn(BaseModel):
+    name: Name
+    email: Email
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        # bcrypt only reads the first 72 bytes.
+        if len(value) < 8 or len(value.encode()) > 72:
+            raise ValueError("Password must be 8 to 72 characters")
+        return value
+
+
+class LoginIn(BaseModel):
+    email: Email
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    name: str
+
+
+class DoctorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    speciality: str
+
+
+class AppointmentIn(BaseModel):
+    doctor_id: int
+    date: date
+    time: time
+    patient_name: Name
+
+
+class AppointmentOut(BaseModel):
+    id: int
+    doctor_id: int
+    date: date
+    time: str
+    patient_name: str
+
+
+class SlotOut(BaseModel):
+    time: str
+    status: str  # free | booked | past
+    appointment_id: int | None = None
+    patient_name: str | None = None
