@@ -10,7 +10,9 @@ A small clinic management app with separate logins for patients, doctors and the
 
 | | Patient | Doctor | Reception |
 |---|---|---|---|
-| Book, reschedule, cancel | own | | any patient |
+| Book, reschedule | own | | any patient |
+| Cancel | own | own appointments (patient is emailed) | any patient (patient is emailed) |
+| Upcoming appointment list | own | own | per patient |
 | Day schedule | free/taken only | own patients' names | all names |
 | Profile | own | read, own patients | all |
 | Check-ups | read own | write, own patients | no access |

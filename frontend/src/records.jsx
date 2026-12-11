@@ -13,19 +13,20 @@ function State({ data, error, empty, children }) {
   return children(data);
 }
 
-export function Appointments({ patientId, onReschedule, onBook }) {
-  const { role, call } = useSession();
+export function Appointments({ patientId, onReschedule, onBook, onCancelled }) {
+  const { role, doctor_id: ownDoctor, call } = useSession();
   const { data, error, reload } = useLoad(`/patients/${patientId}/appointments`);
   const [cancelling, setCancelling] = useState(null);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
-  const canChange = role !== "doctor";
+  const canChange = (a) => role !== "doctor" || a.doctor_id === ownDoctor;
 
   async function cancel(a) {
     setProblem("");
     try {
       await call(`/appointments/${a.id}/cancel`, { method: "POST" });
       setMessage(`Appointment on ${day(a.date)} at ${a.time} cancelled.`);
+      onCancelled?.();
     } catch (err) {
       setProblem(err.message);
     }
@@ -42,7 +43,7 @@ export function Appointments({ patientId, onReschedule, onBook }) {
       </div>
       {!upcoming(a) ? (
         <span className="tag">{a.status === "cancelled" ? "Cancelled" : "Past"}</span>
-      ) : !canChange ? (
+      ) : !canChange(a) ? (
         <span className="tag good">Booked</span>
       ) : cancelling === a.id ? (
         <div className="actions">
@@ -52,7 +53,7 @@ export function Appointments({ patientId, onReschedule, onBook }) {
         </div>
       ) : (
         <div className="actions">
-          <button className="small" onClick={() => onReschedule(a)}>Reschedule</button>
+          {role !== "doctor" && <button className="small" onClick={() => onReschedule(a)}>Reschedule</button>}
           <button className="small" onClick={() => setCancelling(a.id)}>Cancel</button>
         </div>
       )}

@@ -286,12 +286,8 @@ export default function Schedule({ moving, setMoving, onOpenPatient }) {
               {onOpenPatient && (
                 <button className="secondary" onClick={() => onOpenPatient(selected.patient_id)}>Open patient record</button>
               )}
-              {role !== "doctor" && (
-                <>
-                  <button className="primary wide" onClick={startMoving}>Reschedule</button>
-                  <button className="danger" onClick={() => setConfirming(true)}>Cancel appointment</button>
-                </>
-              )}
+              {role !== "doctor" && <button className="primary wide" onClick={startMoving}>Reschedule</button>}
+              <button className="danger" onClick={() => setConfirming(true)}>Cancel appointment</button>
             </>
           )}
           <button className="link close" onClick={() => setSelected(null)}>Close</button>

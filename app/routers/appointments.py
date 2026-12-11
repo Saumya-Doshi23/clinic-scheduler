@@ -1,6 +1,6 @@
 from datetime import date, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app import realtime
 from app.access import get_patient, require
 from app.db import get_db
+from app.mailer import send_mail
 from app.models import Appointment, Doctor, DoctorLeave, Patient, User
 from app.scheduling import clinic_now, is_past, slot_times
 from app.schemas import (
@@ -80,9 +81,13 @@ def own_appointment(db: Session, user: User, appointment_id: int) -> Appointment
         .with_for_update()
     )
     mine = user.patient and appointment and appointment.patient_id == user.patient.id
-    if appointment is None or (user.role == "patient" and not mine):
+    if (
+        appointment is None
+        or (user.role == "patient" and not mine)
+        or (user.role == "doctor" and appointment.doctor_id != user.doctor_id)
+    ):
         raise HTTPException(404, "No active appointment with this id")
-    if user.role == "patient" and is_past(appointment.slot_date, appointment.start_time):
+    if user.role != "reception" and is_past(appointment.slot_date, appointment.start_time):
         raise HTTPException(422, "A past appointment cannot be changed")
     return appointment
 
@@ -203,8 +208,9 @@ def reschedule(
 @router.post("/appointments/{appointment_id}/cancel", status_code=204)
 def cancel(
     appointment_id: int,
+    tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    user: User = Depends(require("patient", "reception")),
+    user: User = Depends(require("patient", "doctor", "reception")),
 ) -> None:
     appointment = own_appointment(db, user, appointment_id)
     changed = db.execute(
@@ -214,7 +220,36 @@ def cancel(
     )
     if changed.rowcount:
         realtime.publish(db, appointment.doctor_id, appointment.slot_date.isoformat())
+    # Tell the patient when the clinic cancels, so they do not turn up for nothing.
+    login = db.get(User, appointment.patient.user_id) if appointment.patient.user_id else None
+    notice = None
+    if changed.rowcount and user.role != "patient" and login:
+        notice = (
+            login.email,
+            "Your appointment was cancelled",
+            f"Your appointment with {appointment.doctor.name} on {appointment.slot_date:%d %B %Y} "
+            f"at {appointment.start_time:%H:%M} was cancelled by the clinic. "
+            "Please book another time.",
+        )
     db.commit()
+    if notice:
+        tasks.add_task(send_mail, *notice)
+
+
+@router.get("/appointments/upcoming", response_model=list[AppointmentOut])
+def upcoming_for_doctor(db: Session = Depends(get_db), user: User = Depends(require("doctor"))):
+    rows = db.scalars(
+        select(Appointment)
+        .options(joinedload(Appointment.patient), joinedload(Appointment.doctor))
+        .where(
+            Appointment.doctor_id == user.doctor_id,
+            Appointment.status == "booked",
+            Appointment.slot_date >= clinic_now().date(),
+        )
+        .order_by(Appointment.slot_date, Appointment.start_time)
+        .limit(200)
+    )
+    return [as_out(a) for a in rows]
 
 
 @router.get("/patients/{patient_id}/appointments", response_model=list[AppointmentOut])

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import Brand from "./Brand.jsx";
+import DoctorAppointments from "./DoctorAppointments.jsx";
 import Medicines from "./Medicines.jsx";
 import Patients from "./Patients.jsx";
 import Schedule from "./Schedule.jsx";
@@ -8,7 +9,7 @@ import { Appointments, CheckUps, Prescriptions, Profile, Reports } from "./recor
 
 const PAGES = {
   patient: ["My appointments", "Book appointment", "Medicines", "Check-ups", "Reports", "Profile"],
-  doctor: ["Schedule", "Patients"],
+  doctor: ["Booked appointments", "Schedule", "Patients"],
   reception: ["Schedule", "Patients", "Medicine stock"],
 };
 const ROLE_NAMES = { patient: "Patient", doctor: "Doctor", reception: "Reception" };
@@ -44,6 +45,7 @@ export default function Shell({ session, onLogout }) {
   const content = {
     Schedule: <Schedule moving={moving} setMoving={setMoving} onOpenPatient={showPatient} />,
     "Book appointment": <Schedule moving={moving} setMoving={setMoving} />,
+    "Booked appointments": <DoctorAppointments onOpenPatient={showPatient} />,
     Patients: <Patients openId={openPatient} setOpenId={setOpenPatient} onReschedule={reschedule} />,
     "Medicine stock": <Medicines />,
     "My appointments": (

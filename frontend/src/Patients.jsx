@@ -94,7 +94,14 @@ function Record({ patientId, onBack, onReschedule }) {
           )}
         </div>
       </header>
-      {patient.error && <p className="error">{patient.error}</p>}
+      {patient.error ? (
+        <p className="empty" role="status">
+          {role === "doctor"
+            ? "This record is closed to you now, because the patient has no booking or check-up with you."
+            : patient.error}
+        </p>
+      ) : (
+        <>
       <div className="tabs">
         {Object.keys(tabs).map((name) => (
           <button key={name} className={name === tab ? "tab active" : "tab"} onClick={() => setTab(name)}>
@@ -102,7 +109,9 @@ function Record({ patientId, onBack, onReschedule }) {
           </button>
         ))}
       </div>
-      <Section patientId={patientId} onReschedule={onReschedule} />
+      <Section patientId={patientId} onReschedule={onReschedule} onCancelled={patient.reload} />
+        </>
+      )}
     </>
   );
 }

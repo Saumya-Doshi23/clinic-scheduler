@@ -1,5 +1,7 @@
 """The rules that matter most: nobody reads another person's medical data."""
 
+import time
+
 from helpers import book, slot
 
 PDF = b"%PDF-1.4 test report"
@@ -74,3 +76,33 @@ def test_upload_checks_content_size_and_serves_as_attachment(new_patient):
     assert download.content == PDF
     assert download.headers["content-disposition"].startswith("attachment")
     assert download.headers["x-content-type-options"] == "nosniff"
+
+
+def test_doctor_cancels_only_own_appointments(doctor, other_doctor, new_patient, day, inbox):
+    patient = new_patient()
+    number = book(patient, day).json()["id"]
+    assert other_doctor.post(f"/api/appointments/{number}/cancel").status_code == 404
+    assert other_doctor.get("/api/appointments/upcoming").json() == []
+    assert patient.get("/api/appointments/upcoming").status_code == 403
+    assert [a["id"] for a in doctor.get("/api/appointments/upcoming").json()] == [number]
+
+    assert doctor.post(f"/api/appointments/{number}/cancel").status_code == 204
+    assert slot(patient, day)["status"] == "free"
+    assert doctor.get("/api/appointments/upcoming").json() == []
+    for _ in range(50):
+        if inbox.messages:
+            break
+        time.sleep(0.1)
+    assert len(inbox.messages) == 1
+
+
+def test_doctor_sees_history_written_by_another_doctor(doctor, other_doctor, new_patient, day):
+    patient = new_patient()
+    pid = patient.patient_id
+    upload(patient, pid)
+    book(patient, day, doctor_id=2)
+    visit = {"complaint": "toothache", "diagnosis": "cavity"}
+    assert other_doctor.post(f"/api/patients/{pid}/visits", json=visit).status_code == 201
+    book(patient, day, "11:00")
+    assert [v["diagnosis"] for v in doctor.get(f"/api/patients/{pid}/visits").json()] == ["cavity"]
+    assert len(doctor.get(f"/api/patients/{pid}/reports").json()) == 1
