@@ -12,9 +12,24 @@ app = FastAPI(title="Clinic Scheduler", docs_url="/api/docs", openapi_url="/api/
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    path = request.url.path
+    page = not path.startswith(("/api/", "/assets/"))
+    if page:
+        # Vercel gives every file the same date, so the ETag only reflects the size.
+        # A new index.html of the same size would get "304 Not Modified" and the
+        # browser would keep loading a script that no longer exists.
+        request.scope["headers"] = [
+            (name, value)
+            for name, value in request.scope["headers"]
+            if name not in (b"if-none-match", b"if-modified-since")
+        ]
     response = await call_next(request)
     response.headers.update(SECURITY_HEADERS)
-    path = request.url.path
+    if page:
+        for name in ("etag", "last-modified"):
+            if name in response.headers:
+                del response.headers[name]
+        response.headers["Cache-Control"] = "no-store"
     # The API docs page loads its script from a CDN.
     if path != "/api/docs":
         response.headers["Content-Security-Policy"] = CSP
