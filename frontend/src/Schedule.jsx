@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
+import Brand from "./Brand.jsx";
+import { addDays, format, today } from "./dates.js";
 import { useLiveUpdates } from "./useLiveUpdates.js";
 
-function today() {
-  const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  return now.toISOString().slice(0, 10);
-}
+const PERIODS = [
+  { name: "Morning", from: "00:00", to: "12:00" },
+  { name: "Afternoon", from: "12:00", to: "16:00" },
+  { name: "Evening", from: "16:00", to: "24:00" },
+];
+
+// One colour per doctor, so it is obvious whose day is on screen.
+const COLOURS = ["#0e7c86", "#5b4bc4", "#b4436c"];
+
+const initials = (name) =>
+  name.replace("Dr. ", "").split(" ").map((part) => part[0]).join("").slice(0, 2);
 
 export default function Schedule({ session, onLogout }) {
   const { token, name } = session;
@@ -16,6 +24,7 @@ export default function Schedule({ session, onLogout }) {
   const [slots, setSlots] = useState([]);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const latestRequest = useRef(0);
 
   const fail = useCallback(
@@ -51,6 +60,12 @@ export default function Schedule({ session, onLogout }) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 3500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const connected = useLiveUpdates(
     token,
     (event) => {
@@ -60,10 +75,11 @@ export default function Schedule({ session, onLogout }) {
     onLogout,
   );
 
-  async function run(action) {
+  async function run(action, done) {
     setError("");
     try {
       await action();
+      setNotice(done);
     } catch (err) {
       fail(err);
     }
@@ -74,64 +90,125 @@ export default function Schedule({ session, onLogout }) {
   function book(event) {
     event.preventDefault();
     const patient_name = new FormData(event.target).get("patient_name");
-    run(() =>
-      api("/appointments", { token, body: { doctor_id: doctorId, date, time: selected.time, patient_name } }),
-    );
+    const body = { doctor_id: doctorId, date, time: selected.time, patient_name };
+    run(() => api("/appointments", { token, body }), `Booked ${patient_name} at ${selected.time}`);
   }
 
   const cancel = () =>
-    run(() => api(`/appointments/${selected.appointment_id}/cancel`, { token, method: "POST" }));
+    run(
+      () => api(`/appointments/${selected.appointment_id}/cancel`, { token, method: "POST" }),
+      `Cancelled the ${selected.time} appointment`,
+    );
 
   // The chosen slot can change under us when another desk books or cancels it.
   const current = selected && slots.find((s) => s.time === selected.time);
   const takenMeanwhile = selected?.status === "free" && current?.status === "booked";
 
+  const index = doctors.findIndex((d) => d.id === doctorId);
+  const doctor = doctors[index];
+  const booked = slots.filter((s) => s.status === "booked").length;
+  const free = slots.filter((s) => s.status === "free").length;
+  const filled = slots.length ? Math.round((booked / slots.length) * 100) : 0;
+  // A week of quick picks that keeps the chosen day in view.
+  const first = date > addDays(today(), 6) ? addDays(date, -3) : today();
+  const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+
   return (
-    <main>
-      <header>
-        <div>
-          <h1>Clinic Scheduler</h1>
-          <p className={connected ? "live on" : "live"}>{connected ? "Live" : "Reconnecting…"}</p>
+    <div className="shell" style={{ "--doc": COLOURS[index % COLOURS.length] ?? COLOURS[0] }}>
+      <nav className="side">
+        <Brand />
+        <div className="doctors">
+          {doctors.map((d, i) => (
+            <button
+              key={d.id}
+              className={d.id === doctorId ? "doctor active" : "doctor"}
+              aria-pressed={d.id === doctorId}
+              onClick={() => setDoctorId(d.id)}
+            >
+              <span className="avatar" style={{ background: COLOURS[i % COLOURS.length] }}>
+                {initials(d.name)}
+              </span>
+              <span>
+                <strong>{d.name}</strong>
+                <small>{d.speciality}</small>
+              </span>
+            </button>
+          ))}
         </div>
         <div className="user">
           <span>{name}</span>
           <button onClick={onLogout}>Log out</button>
         </div>
-      </header>
+      </nav>
 
-      <section className="filters">
-        <div className="tabs">
-          {doctors.map((d) => (
-            <button key={d.id} className={d.id === doctorId ? "tab active" : "tab"} onClick={() => setDoctorId(d.id)}>
-              <strong>{d.name}</strong>
-              <span>{d.speciality}</span>
-            </button>
-          ))}
-        </div>
-        <label>
-          Date
-          <input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} />
-        </label>
-      </section>
+      <main>
+        <header>
+          <div>
+            <h1>{date ? format(date, { weekday: "long", day: "numeric", month: "long" }) : "Pick a day"}</h1>
+            <p className="sub">{doctor && `${doctor.name}, ${doctor.speciality}`}</p>
+          </div>
+          <p className={connected ? "live on" : "live"} role="status">
+            {connected ? "Live" : "Reconnecting…"}
+          </p>
+        </header>
 
-      {error && <p className="error" role="alert">{error}</p>}
+        <section className="datebar">
+          <div className="week" aria-label="Days">
+            {week.map((day) => (
+              <button
+                key={day}
+                className={day === date ? "day active" : "day"}
+                aria-pressed={day === date}
+                onClick={() => setDate(day)}
+              >
+                <small>{day === today() ? "Today" : format(day, { weekday: "short" })}</small>
+                <strong>{format(day, { day: "numeric" })}</strong>
+              </button>
+            ))}
+          </div>
+          <label className="picker">
+            Date
+            <input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        </section>
 
-      <section className="grid">
-        {slots.map((slot) => (
-          <button
-            key={slot.time}
-            className={`slot ${slot.status}${selected?.time === slot.time ? " selected" : ""}`}
-            disabled={slot.status === "past"}
-            onClick={() => setSelected(slot)}
-          >
-            <strong>{slot.time}</strong>
-            <span>{slot.patient_name ?? (slot.status === "past" ? "Over" : "Free")}</span>
-          </button>
-        ))}
-      </section>
+        <section className="summary">
+          <p><strong>{booked}</strong> booked</p>
+          <p><strong>{free}</strong> free</p>
+          <div className="meter" role="img" aria-label={`${filled}% of the day is booked`}>
+            <span style={{ width: `${filled}%` }} />
+          </div>
+          <p className="percent">{filled}% full</p>
+        </section>
+
+        {error && <p className="error banner" role="alert">{error}</p>}
+
+        {PERIODS.map((period) => {
+          const group = slots.filter((s) => s.time >= period.from && s.time < period.to);
+          if (!group.length) return null;
+          return (
+            <section key={period.name} className="period">
+              <h2>{period.name}</h2>
+              <div className="grid">
+                {group.map((slot) => (
+                  <button
+                    key={slot.time}
+                    className={`slot ${slot.status}${selected?.time === slot.time ? " selected" : ""}`}
+                    disabled={slot.status === "past"}
+                    onClick={() => setSelected(slot)}
+                  >
+                    <time>{slot.time}</time>
+                    <span>{slot.patient_name ?? (slot.status === "past" ? "Over" : "Free")}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </main>
 
       {selected && (
-        <aside className="card panel">
+        <aside className="panel">
           {takenMeanwhile ? (
             <p className="error" role="alert">
               {selected.time} was just booked at another desk. Please pick a different slot.
@@ -147,7 +224,7 @@ export default function Schedule({ session, onLogout }) {
           ) : (
             <>
               <p>
-                {selected.time}: <strong>{selected.patient_name}</strong>
+                <strong>{selected.patient_name}</strong> is booked at {selected.time}.
               </p>
               <button className="danger" onClick={cancel}>Cancel appointment</button>
             </>
@@ -155,6 +232,8 @@ export default function Schedule({ session, onLogout }) {
           <button className="link" onClick={() => setSelected(null)}>Close</button>
         </aside>
       )}
-    </main>
+
+      {notice && !selected && <p className="toast" role="status">{notice}</p>}
+    </div>
   );
 }
